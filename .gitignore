@@ -1,0 +1,40 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+kubeconfig*
+
+# Claude Code / agent local state (shared .claude/settings.json and skills stay tracked)
+.claude/settings.local.json
+.claude/worktrees/
+.swarm/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.egg-info/
+build/
+dist/
+
+# Experiment output is local and reproducible, not source.
+# Large datasets live in ~/.datasets/, never in this repo.
+.cache/
+results/*
+!results/.gitkeep
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Claude Code session lock
+.claude/scheduled_tasks.lock

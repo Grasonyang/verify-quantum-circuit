@@ -1,0 +1,17 @@
+
+
+# <type>(<scope>): <subject>
+#
+# type：feat | fix | docs | refactor | test | perf | build | ci | chore | revert
+# scope：選填，改動的區域，例如 cluster、circuit、docs、adr
+# subject：祈使句、句尾不加句號、50 字元內；領域名詞用 GLOSSARY.md 的用語
+#
+# 內文（空一行後）：說明「為什麼」改，而不是「改了什麼」；每行 72 字元內
+# 有破壞性變更時寫：BREAKING CHANGE: <說明>
+# 關聯 issue：Refs: .scratch/<feature>/issues/NN-<slug>.md
+#
+# 範例：
+#   feat(cluster): 用 GPU 版 k3s 映像重建叢集以接上 HAMi
+#   docs(adr): 記錄 0001 選用 HAMi 切分 GB10
+#
+# 以 # 開頭的行不會進入 commit message。
