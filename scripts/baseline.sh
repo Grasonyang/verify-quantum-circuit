@@ -1,8 +1,9 @@
 #!/bin/sh
 # Baseline: the official verifiers on the official sample submissions.
 # gx10 (aarch64) uses kickmix 1.0.0 built from source; data in ~/.datasets/google-vqcc/.
-# GB10 rule (AGENTS.md): keep each run's total allocation <= 4 GiB, so dqi runs with one
-# worker (each worker loads the 886 MB circuit; the default 4 workers used 9.3 GB).
+# GB10 rule (AGENTS.md): each run's total allocation stays <= 4 GiB, except the dqi
+# verifier, which loads the whole 886 MB circuit (about 9.3 GB) and may use up to 12 GB
+# (user exception, 2026-12-09): one worker, one run at a time, check `free -g` first.
 # Usage: scripts/baseline.sh [invsqrt|dqi|dfthcsos ...]   (default: all three)
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
