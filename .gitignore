@@ -27,6 +27,7 @@ dist/
 # Experiment output is local and reproducible, not source.
 # Large datasets live in ~/.datasets/, never in this repo.
 .cache/
+out/
 results/*
 !results/.gitkeep
 
