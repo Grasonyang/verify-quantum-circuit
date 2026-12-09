@@ -7,7 +7,7 @@ Kaggle 競賽 [Google Verifiable Quantum Circuit Compilation](https://www.kaggle
 
 | 路徑 | 內容 |
 |---|---|
-| `invsqrt/` `dqi/` `dfthcsos/` | 每題自己寫的程式 |
+| `src/q1_invsqrt/` `src/q2_dqi/` `src/q3_dfthcsos/` | 每題自己寫的程式，編號依官方的 Benchmark I、II、III |
 | `scripts/verify.sh` | 用官方驗證程式驗一份提交 |
 | `scripts/baseline.sh` | 驗官方範例提交，結果在 `results/baseline/` |
 | `out/` | 產生的電路與驗證結果（不進 git） |
@@ -18,7 +18,7 @@ Kaggle 競賽 [Google Verifiable Quantum Circuit Compilation](https://www.kaggle
 
 1. VS Code 連上 gx10 後，裝 Python 與 Jupyter 兩個擴充套件（裝在遠端）。
 2. 右下角的直譯器選 `.venv`。
-3. 打開 `invsqrt/explore.py`，游標放進任一個 `# %%` 格子按 Shift+Enter。
+3. 打開 `src/q1_invsqrt/explore.py`，游標放進任一個 `# %%` 格子按 Shift+Enter。
 
 套件用 uv 管理：`uv add <套件>` 新增，`uv sync` 依 `uv.lock` 重建 `.venv`。
 
@@ -40,4 +40,4 @@ scripts/verify.sh invsqrt out/invsqrt.kmb
 
 gx10 的 CPU 與 GPU 共用記憶體，用光就要硬重開，規則見 `AGENTS.md`。
 dqi 的電路不要在 Jupyter kernel 裡載入，一律用 `scripts/verify.sh dqi` 跑，一次一個。
-官方驗證程式有同名的 `invsqrt`、`dqi`、`dfthcsos` 套件；要用官方參考電路時把檔案複製過來改，不要 `import`。
+`scripts/verify.sh` 的第一個參數是官方的題目名稱（`invsqrt`、`dqi`、`dfthcsos`），不是 `src/` 下的資料夾名稱。
