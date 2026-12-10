@@ -10,7 +10,7 @@
 
 ### Issue tracker
 
-Issue 與 spec 以 local markdown 記在 `.scratch/<feature>/`（本 repo 尚無 remote）。見 `docs/agents/issue-tracker.md`。
+Issue 與 PR 開在 GitHub（私有 repo），透過 GitHub Project 檢視；AI 開發在 `main-ai` 分支。見 `docs/agents/issue-tracker.md`。
 
 ### Domain docs
 

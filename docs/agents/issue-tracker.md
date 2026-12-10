@@ -1,28 +1,30 @@
-# Issue tracker：Local Markdown
+# Issue tracker：GitHub Issues + Project
 
-本 repo 的 issue 與 spec 以 markdown 檔記在 `.scratch/`。之後接上 GitHub 或 Linear 時，改寫本檔即可。
+本 repo（私有）的票開在 GitHub Issues：`Grasonyang/verify-quantum-circuit`，透過 GitHub Project「VQCC 競賽開發」（https://github.com/users/Grasonyang/projects/12）檢視。用 `gh` 操作。
+
+## 票的種類
+
+| 標籤 | 用途 | 內容 |
+|---|---|---|
+| `type:feature` | tracer-bullet 垂直切片，做完可獨立驗證 | What to build、Acceptance criteria、Blocked by |
+| `type:experiment` | 優化假設 | 假設、預期收益（Δscore）、驗收方式、結果；失敗以 not planned 關閉，留下負面紀錄 |
+| `type:research` | 只讀研究 | 問題、答案（寫在 issue 的 comment 或內文 `## Answer`） |
+
+另有 `task:invsqrt`、`task:dqi`、`task:dfthcsos`、`task:infra` 標明題目，`ready-for-agent` 表示可直接接手，`needs-x86`、`needs-user` 表示卡在外部條件。
+
+Project 欄位：Status（Todo / In Progress / Done）、Task、票種、Δscore（合併後對總分的實測貢獻）。
 
 ## 慣例
 
-- 一個 feature 一個目錄：`.scratch/<feature-slug>/`
-- spec 是 `.scratch/<feature-slug>/spec.md`
-- 實作 issue 一張一檔：`.scratch/<feature-slug>/issues/<NN>-<slug>.md`，從 `01` 編號，不合併成單一檔
-- 狀態記在 issue 檔開頭附近的 `Status:` 行
-- 討論與歷史附在檔尾的 `## Comments` 標題下
+- 拆票照 mattpocock `to-tickets` 的流程：垂直切片、每張票一個全新 context 做得完、Blocked by 只寫真正的前置條件。阻擋關係用 GitHub 原生的 blocked-by 連結；Project 的 Parent issue 與 Sub-issues progress 欄位可用。
+- 票裡不寫檔案路徑或程式碼片段（容易過時），除非是決定本身。
+- 一張票一個 PR，base 是 `main-ai`，PR 描述寫官方驗證的分數與 salt。`main-ai` 的合併由 agent 決定；使用者再從 `main-ai` cherry-pick 到 `main`。
+- 每個 commit 只做一件事，方便單獨 cherry-pick。
 
 ## skill 說「發布到 issue tracker」時
 
-在 `.scratch/<feature-slug>/` 下新增檔案（目錄不存在就建立）。
+`gh issue create -R Grasonyang/verify-quantum-circuit`，加上述標籤，再 `gh project item-add 12 --owner Grasonyang --url <issue url>` 並設定 Task、票種欄位。依阻擋順序先開被依賴的票，才能引用真實編號。
 
 ## skill 說「讀取相關 ticket」時
 
-讀所指路徑的檔案。使用者通常會直接給路徑或 issue 編號。
-
-## Wayfinding（`/wayfinder` 使用）
-
-- **Map**：`.scratch/<effort>/map.md`（Notes / Decisions-so-far / Fog）。
-- **Child ticket**：`.scratch/<effort>/issues/NN-<slug>.md`，從 `01` 編號；`Type:` 行記類型（`research`/`prototype`/`grilling`/`task`），`Status:` 行記 `claimed`/`resolved`。
-- **Blocking**：開頭附近的 `Blocked by: NN, NN`；列出的檔案都 `resolved` 才算解除。
-- **Frontier**：掃 `.scratch/<effort>/issues/` 找開放、未被阻擋、未被認領的檔案，編號最小者優先。
-- **Claim**：開工前先設 `Status: claimed` 並存檔。
-- **Resolve**：答案寫在 `## Answer` 標題下，設 `Status: resolved`，再把一行摘要加連結附到 `map.md` 的 Decisions-so-far。
+`gh issue view <編號> -R Grasonyang/verify-quantum-circuit --comments`。
