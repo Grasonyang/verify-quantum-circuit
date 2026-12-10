@@ -17,8 +17,17 @@
      （不放進提交資料夾，提交裡只留官方要的檔案）。
 
 驗證：VERIFY_OUT=<dir> scripts/verify.sh dfthcsos out/dfthcsos
-記憶體：約 1.5 GB（FCIDUMP 的 76^4 張量與 (N^2, N^2) 的 T 矩陣）。
+記憶體：約 1 GB（FCIDUMP 的 76^4 張量與 (N^2, N^2) 的 T 矩陣）。
+
+數值決定性：BLAS 的執行緒數會改變浮點加總順序，讓結果在 1e-7 量級上不同，
+所以在 import numpy 之前把 OpenBLAS 等固定成單執行緒。
 """
+
+import os
+
+# 一定要在 import numpy 之前設定，才會生效（見上方「數值決定性」）
+for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ[_var] = "1"
 
 import argparse
 import json
@@ -58,7 +67,11 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="輸出的提交資料夾")
     parser.add_argument("--shape", type=int, nargs=3, default=[9, 127, 45], metavar=("R", "B", "C"))
     parser.add_argument("--weights", type=Path, help="refit 起點的 npz（W、H2_I）；預設 <loaders>/submission.npz")
-    parser.add_argument("--margin", type=float, default=2e-9, help="三道門檻各留的餘量（Ha）")
+    parser.add_argument(
+        "--margin", type=float, default=1e-6,
+        help="三道門檻各留的餘量（Ha）。預設 1e-6 和公開解相同：Kaggle 是 x86，BLAS 與本機不同，"
+        "餘量太小可能在 Kaggle 上 FAIL（化學 FAIL 整份就是 0 分）",
+    )
     parser.add_argument("--rounds", type=int, default=8, help="augmented Lagrangian 的輪數")
     parser.add_argument("--iters", type=int, default=400, help="每輪 L-BFGS-B 的步數")
     args = parser.parse_args()
@@ -100,7 +113,7 @@ def main():
     margins = targets.margins(metrics)
     for name, value in margins.items():
         log(f"   {name:8s} 餘量 {value:.3e}")
-    if min(margins.values()) < args.margin / 2:
+    if min(margins.values()) < max(1e-9, args.margin / 2):
         raise SystemExit("餘量不足，不寫出提交")
 
     log(f"6. 寫出 {args.out}")
