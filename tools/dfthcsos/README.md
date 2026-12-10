@@ -12,16 +12,16 @@ VERIFY_OUT=out/verify scripts/verify.sh dfthcsos out/dfthcsos         # 官方�
 `--loaders` 預設是公開的 ozertuu 資料集（`~/.datasets/vqcc-public/ozertuu-quantum-sim-linalg-cache/dfthcsos`）。
 結果是決定性的：同樣的輸入每次產生同樣的檔案。
 
-## 結果（2026-12-10，官方驗證，預設 salt 與另外兩個 salt 都一樣）
+## 結果（2026-12-10，margin 1e-6、單執行緒，官方驗證預設 salt 與另一個 salt 都一樣）
 
 | | 公開最佳（ozertuu） | 這個 pipeline |
 |---|---:|---:|
-| cost | 244,114,635.98 | **244,111,107.82**（−0.0014%） |
-| lambda_eff | 46.8630218934 | 46.8623445880 |
+| cost | 244,114,635.98 | **244,112,066.19**（−0.0011%） |
+| lambda_eff | 46.8630218934 | 46.8625285690 |
 | T、Q | 12,862、405 | 12,862、405 |
-| error_1 距 0.020 Ha | 1.41e-6 | 2.01e-9 |
-| error_2 距 0.020 Ha | 1.18e-6 | 2.01e-9 |
-| E_gap 距 3.914898 Ha | 1.23e-6 | 5.91e-9 |
+| error_1 距 0.020 Ha | 1.41e-6 | 1.00e-6 |
+| error_2 距 0.020 Ha | 1.18e-6 | 1.00e-6 |
+| E_gap 距 3.914898 Ha | 1.23e-6 | 1.00e-6 |
 | Lambda 距 49 | 233.4 | 233.4 |
 
 ## 檔案
@@ -52,7 +52,7 @@ VERIFY_OUT=out/verify scripts/verify.sh dfthcsos out/dfthcsos         # 官方�
 - 每一欄 (r, c) 可以整欄變號，所以取 w ≥ 0、w_B = -h ≤ 0。這時
   `lambda_eff^2 = E_gap * (2 * pos - const)`，pos 是 h1' 正特徵值的總和。
 - 最佳點上 error_1、error_2、E_gap 三道門檻都貼住，所以 refit 是帶三個限制的最佳化；
-  最後一步把三個值精確落在「門檻 - margin」（預設 margin 2e-9）。
+  最後一步把三個值精確落在「門檻 - margin」（預設 margin 1e-6，和公開解相同；Kaggle 是 x86、BLAS 不同，餘量太小可能在 Kaggle 上 FAIL）。
 
 ## 試過但沒放進來：不用公開權重、從亂數開始
 
