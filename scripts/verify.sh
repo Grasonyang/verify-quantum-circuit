@@ -10,7 +10,8 @@
 #     scripts/verify.sh invsqrt out/invsqrt.kmb --salt abc     （換一組量測結果的亂數）
 #
 # GB10 規則（AGENTS.md）：dqi 驗證會把整個電路載入記憶體（約 9.3 GB），
-# 所以 dqi 固定 --max-workers 1、一次只跑一個，可用記憶體不足 16 GB 時不跑。
+# 所以 dqi 固定 --max-workers 1，並經過 scripts/dqi_queue.sh 排隊：一次只跑一個，
+# 可用記憶體不足 16 GB 時先等。
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DATA=~/.datasets/google-vqcc/data
@@ -42,6 +43,10 @@ fi
 sub=$(realpath "$sub")
 
 if [ "$task" = dqi ]; then
+  # 還沒排隊就先去 dqi 佇列排隊，拿到鎖後佇列會重新執行這個腳本。
+  if [ -z "${VQCC_DQI_LOCKED:-}" ]; then
+    exec "$ROOT/scripts/dqi_queue.sh" "$ROOT/scripts/verify.sh" dqi "$sub" "$@"
+  fi
   if pgrep -f verify_submission_dqi.py > /dev/null; then
     echo "已經有一個 dqi 驗證在跑，一次只能跑一個。" >&2; exit 75
   fi
