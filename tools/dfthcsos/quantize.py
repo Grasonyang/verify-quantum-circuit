@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from scipy.optimize import minimize
+from scipy.optimize import linear_sum_assignment, minimize
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import feasibility  # noqa: E402
@@ -318,7 +318,60 @@ def lns(ref, tree, tr, words, w, h, R, B, brot, rounds, vec_count, iters, fracs,
     return words, w, history
 
 
-def refit(ref, tree, words, w, h, R, B, brot, margin=1e-6, rounds=8, iters=400):
+def h1_prime(pb, w, h):
+    """h1' = H0 + sum_i z_i u_i u_i^T（同 model.evaluate）。"""
+    t = w.sum(axis=1) + h
+    z = np.einsum("rbc,rc->rb", w, t).reshape(-1)
+    return pb.H0 + (pb.U.T * z) @ pb.U
+
+
+def onebody_cd(pb, words1, tree, brot, w, h, sweeps=10, steps=(1, 2)):
+    """一體 word 的座標下降：讓 V^T diag(配對到的特徵值) V 貼近 h1'（也就是壓低 error_1）。
+
+    二體 word 改了以後 h1' 的特徵向量會變，公開的一體 word 就對不上了。
+    改一個一體向量 v -> v'（配對的特徵值 lam 固定）時 D 只多 lam (v' v'^T - v v^T)：
+      ||D'||^2 - ||D||^2 = 2 lam (v'^T D v' - v^T D v) + lam^2 (2 - 2 (v . v')^2)
+    每輪重新配對。回傳新的一體 word 與 error_1。
+    """
+    h1 = h1_prime(pb, w, h)
+    lam, vec = np.linalg.eigh(h1)
+    words1 = words1.copy()
+    V = inputs.decode_vectors(words1, tree, brot)
+    n = words1.shape[1]
+    for _ in range(sweeps):
+        rows, cols = linear_sum_assignment(-np.abs(V @ vec))
+        matched = np.empty(len(V))
+        matched[rows] = lam[cols]
+        D = (V.T * matched) @ V - h1
+        accepted = 0
+        for j in range(len(V)):
+            base = words1[j]
+            cand = []
+            for step in steps:
+                for sign in (1, -1):
+                    c = np.repeat(base[None, :], n, axis=0)
+                    c[np.arange(n), np.arange(n)] += sign * step
+                    cand.append(c)
+            cand = np.concatenate(cand) % (1 << brot)
+            Vc = inputs.decode_vectors(cand, tree, brot)
+            v, lj = V[j], matched[j]
+            delta = (2 * lj * (np.einsum("kp,pq,kq->k", Vc, D, Vc) - v @ D @ v)
+                     + lj**2 * (2 - 2 * (Vc @ v) ** 2))
+            k = int(np.argmin(delta))
+            if delta[k] < -1e-15:
+                D += lj * (np.outer(Vc[k], Vc[k]) - np.outer(v, v))
+                V[j], words1[j] = Vc[k], cand[k]
+                accepted += 1
+        if accepted == 0:
+            break
+    rows, cols = linear_sum_assignment(-np.abs(V @ vec))
+    matched = np.empty(len(V))
+    matched[rows] = lam[cols]
+    e1 = float(np.linalg.norm((V.T * matched) @ V - h1))
+    return words1, V, e1
+
+
+def refit(ref, tree, words, w, h, R, B, brot, margin=1e-6, rounds=8, iters=400, onebody_rounds=0):
     """格點解的完整 refit（同 feasibility.study）：三道門檻都留 margin，回傳官方指標與餘量。"""
     pb = problem(ref, words, tree, brot, R, B)
     floor, w_floor = feasibility.error2_floor(pb, w, 3000)
@@ -326,14 +379,25 @@ def refit(ref, tree, words, w, h, R, B, brot, margin=1e-6, rounds=8, iters=400):
     if model.evaluate(pb, w, h, with_grad=False)["error_2"] > fit.ERROR_LIMIT:
         w = w_floor
     targets = fit.Targets(margin)
-    w, h = fit.refine(pb, w, h, targets, rounds=rounds, iters=iters, log=lambda text: None)
+    words = words.copy()
+    for k in range(onebody_rounds):
+        # 一體 word 跟著 h1' 的特徵向量走，再 refit（w, h）
+        e1_before = model.evaluate(pb, w, h, with_grad=False)["error_1"]
+        words[:N], pb.V, e1 = onebody_cd(pb, words[:N], tree, brot, w, h)
+        log(f"   第 {k + 1} 次一體 word 座標下降：error_1 {e1_before:.6f} -> {e1:.6f}")
+        w, h = fit.refine(pb, w, h, targets, rounds=rounds, iters=iters, log=lambda text: None)
+        m = model.evaluate(pb, w, h, with_grad=False)
+        log(f"   refine 後：error_1 {m['error_1']:.6f}  error_2 {m['error_2']:.6f}  E_gap {m['E_gap']:.6f}  "
+            f"lambda_eff {m['lambda_eff']:.6f}")
+    if onebody_rounds == 0:
+        w, h = fit.refine(pb, w, h, targets, rounds=rounds, iters=iters, log=lambda text: None)
     w, h = fit.land(pb, w, h, targets, log=lambda text: None)
     metrics = inputs.official_metrics(ref, words, tree, brot, w, h)
     margins = {k: float(v) for k, v in targets.margins(metrics).items()}
     result = {"e2_floor": floor, "lambda_eff": float(metrics["lambda_eff"]), "margins": margins,
               "feasible": bool(min(margins.values()) >= margin / 2)}
     log(f"   官方指標：{json.dumps(result)}")
-    return w, h, result
+    return words, w, h, result
 
 
 def main():
@@ -357,6 +421,7 @@ def main():
     parser.add_argument("--iters", type=int, default=300, help="freeze：每階段的 L-BFGS-B 步數")
     parser.add_argument("--warm", type=int, default=0, help="freeze：凍結前先擬 w，再讓全部角度連續跑幾步")
     parser.add_argument("--pfloor", type=float, default=0.05, help="freeze：振幅的下限（前置調整）")
+    parser.add_argument("--onebody", type=int, default=0, help="refit：一體 word 座標下降 + refine 的次數")
     parser.add_argument("--rounds", type=int, default=10, help="lns：輪數")
     parser.add_argument("--vectors", type=int, default=60, help="lns：每輪放回連續的向量數")
     parser.add_argument("--seed", type=int, default=0)
@@ -388,9 +453,9 @@ def main():
     else:
         words, w, h = load_start(ref, base, R, B, C, brot, args.start)
     if args.mode == "refit":
-        w, h, res = refit(ref, tree, words, w, h, R, B, brot)
+        words, w, h, res = refit(ref, tree, words, w, h, R, B, brot, onebody_rounds=args.onebody)
         if args.out:
-            np.savez(args.out, theta=words[N:].astype(float), w=w, h=h, brot=brot)
+            np.savez(args.out, theta=words[N:].astype(float), w=w, h=h, brot=brot, words1=words[:N])
         result.update(res)
         if args.json:
             with args.json.open("a") as f:
