@@ -38,7 +38,7 @@ echo "[dqi 佇列] 拿到鎖（$(date +%T)，pid $$）" >&2
 waited=0
 while :; do
   avail=$(free -g | awk '/^Mem:/ {print $7}')
-  if pgrep -f verify_submission_dqi.py > /dev/null; then
+  if pgrep -f '^[^ ]*python[0-9.]* [^ ]*verify_submission_dqi.py' > /dev/null; then
     reason="已經有一個 dqi 驗證在跑（不是經過佇列啟動的）"
   elif [ "$avail" -lt "$NEED_GB" ]; then
     reason="可用記憶體只有 ${avail} GB，不到 ${NEED_GB} GB"

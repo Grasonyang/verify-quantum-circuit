@@ -47,7 +47,7 @@ if [ "$task" = dqi ]; then
   if [ -z "${VQCC_DQI_LOCKED:-}" ]; then
     exec "$ROOT/scripts/dqi_queue.sh" "$ROOT/scripts/verify.sh" dqi "$sub" "$@"
   fi
-  if pgrep -f verify_submission_dqi.py > /dev/null; then
+  if pgrep -f '^[^ ]*python[0-9.]* [^ ]*verify_submission_dqi.py' > /dev/null; then
     echo "已經有一個 dqi 驗證在跑，一次只能跑一個。" >&2; exit 75
   fi
   avail=$(free -g | awk '/^Mem:/ {print $7}')
