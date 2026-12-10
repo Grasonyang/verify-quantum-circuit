@@ -153,7 +153,7 @@ def main() -> None:
     for name, a, b in stages:
         m = (pos < b) & (nxt > a)
         print(f'- {name}：靜態 live 最大 {int(level[m].max())}')
-    for r in replays:
+    for r in replays[:1]:   # 切點表只印第一個重播（各 salt 幾乎一樣）
         lb = np.array(r['live_lower_bound_at_cut'])
         cuts = np.array(r['cuts'][1:])
         ub = level_at(pos, level, cuts)
@@ -171,7 +171,8 @@ def main() -> None:
               f"phase {r['phase_errors']}，mean T {r['mean_toffoli']:.4f}\n")
         for f in r['failures']:
             print(f"- batch {f['batch']} shot {f['shot']}：{f['kind']}，weight {f['weight']}，"
-                  f"錯的症狀暫存器 {f['syndrome_regs_wrong']}，殘留 qubit {f['junk_qubits'][:12]}，"
+                  f"錯的症狀暫存器 {len(f['syndrome_regs_wrong'])} 個，"
+                  f"殘留 qubit {f['junk_qubits'][:12]}，"
                   f"最早在 {f['first_bad_op_range']} 出現非 0 的已釋放 qubit")
         print()
 
