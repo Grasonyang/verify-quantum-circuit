@@ -40,6 +40,8 @@ VERIFY_OUT=out/verify scripts/verify.sh dfthcsos out/dfthcsos         # 官方�
 | `retrain.py` | #10：量化感知重訓，continuous（角度 + w 連續最佳化）與 anneal（拉回整數格點） |
 | `test_qat.py` | `qat.py` 的測試（官方解碼、有限差分） |
 | `dfinit.py` | #44：新形狀從 FCIDUMP 的 DF 特徵分解起步，直角座標連續訓練（train）與不限 error_1 的 refit + 官方連續複核（refit） |
+| `quantize.py` | #45：量化方法，freeze（敏感度優先的逐步凍結）、cd（格點座標下降）、lns、refit（一體 word 跟著 h1' 走 + 完整 refit） |
+| `test_quantize.py` | `quantize.py` 的測試（增量 error_2 與直接重算一致） |
 | `loader_compile.py` | 自寫 angle loader 編譯器（#11）的主程式：angle word → `angle_k_*.kmb`，並用官方模擬檢查 |
 | `loader_table.py` | 每個 ANGLE_k 的差分 delta、kernel 組合、dead word |
 | `loader_synth.py` | 一個 loader 的合成：快取 → 乘積 → 線性剩餘 → 反算 |
@@ -427,3 +429,61 @@ refit（向量固定，限制 error_2 ≤ 連續值 + 2e-4、E_gap ≥ 3.914898 
 殘差分析（對照約 4,500 步、error_2 0.0422，vs 公開解 0.0200）：誤差集中在 T 的第 200～400 個特徵方向（特徵值 0.003～0.0005）
 與它們和前 50 個方向的交叉項（0.018、0.015；公開解是 0.006、0.007）。這些方向的梯度和特徵值同量級，
 一階方法在 CPU 上幾小時推不動；要比較新形狀的真正谷底，需要長時間（GPU）的訓練。
+
+## 量化方法（issue #45，2026-12-10）
+
+```bash
+# 從連續解（retrain.py continuous 的輸出等）逐步凍結到 7 位元格點，再做格點座標下降；約 45 分鐘、1.5 GB
+.venv/bin/python tools/dfthcsos/quantize.py freeze --start cont.npz --order sensitive \
+    --fracs 0.05,0.1,0.15,0.2,0.3,0.4,0.5,0.7,1.0 --steps 1,2 --reps 4 --sweeps 25 --out q.npz
+# 完整 refit：一體 word 跟著 h1' 的特徵向量做座標下降，和 refine 交替 5 次，最後官方函式複核；約 3 分鐘
+.venv/bin/python tools/dfthcsos/quantize.py refit --onebody 5 --start q.npz --out q_refit.npz
+.venv/bin/python -m unittest tools/dfthcsos/test_quantize.py
+```
+
+- **freeze**：每階段把一批角度四捨五入固定，其餘角度（連續）與 w 跑 L-BFGS-B（同 #10）。
+  差別在順序：`sensitive` 先凍結敏感度 (振幅 × 向量權重)² 最大的角度，後面還有很多自由度可以補償；
+  #10 的 `cheap`（先凍結捨入代價最小的）把最敏感的角度留到最後，沒有東西可以補償。
+  前幾階段要切細（5% 一階段），第一階段 50% 時差很多。
+- **cd**：停在格點上的座標下降，增量公式同 `wordsearch.py` 但改用對稱座標（2926 維），快約 3 倍。
+  每個位址試 75 個 word 各 ±1、±2，同一次拜訪最多收 4 個改動；每輪重擬 w。
+- **refit**：二體 word 改了以後 h1' 的特徵向量跟著變，公開的一體 word 對不上（refine 卡在
+  error_1 0.0221、error_2 0.0206）。改一個一體向量時 V^T diag(λ) V 只差一個秩 2 的項，
+  一體 word 的座標下降幾乎不花時間；和 refine 交替 5 次後三道門檻都留 1e-6。
+- **lns**（大鄰域搜尋：一批向量放回連續再凍結）：在 0.01944 上試 2 輪 × 80 個向量，沒有進步，沒有再用。
+
+### 結果：現形狀 (9,127,45,7)
+
+error_2 都是「word 固定、只擬 w」的谷底；公開 word 是 0.01969。
+
+| 起點 | 量化方法 | 凍結（或捨入）後 | + 格點座標下降 |
+|---|---|---:|---:|
+| 公開 word | 不動（對照） | 0.01969 | — |
+| 公開 word | 只做 ±1 座標下降（`wordsearch.py`） | — | 0.01953（8 輪） |
+| 公開 word（freeze 第一階段先連續最佳化 95% 的角度） | 敏感度優先、9 階段 | 0.01972 | 0.01949（25 輪） |
+| alt45（連續 0.01795，離公開 word 平均 0.04 個 word） | #10 的捨入代價優先、7 階段 | 0.0340 | 0.02151（20 輪） |
+| alt45 | 捨入代價優先、9 階段、每階段 500 步 | 凍結到 97% 已 0.0267（停掉） | — |
+| alt45 | 敏感度優先、7 階段（第一階段 50%） | 0.02174 | 0.02063（12 輪） |
+| alt45 | 敏感度優先、9 階段（第一階段 5%） | 0.01967 | **0.01944**（25 輪） |
+| alt45 | 同上，每階段 600 步 | 0.01957 | **0.01938**（22 輪，收斂） |
+| #10 退火的結果（0.0348） | — | 0.0347 | 0.02476（6 輪） |
+| j45（連續 0.01416，離公開 word 平均 1.9 個 word） | 直接四捨五入 | 0.1095 | 0.0425（17 輪，還在降，太慢） |
+| j45 | 捨入代價優先、7 階段 | 0.0921 | — |
+| j45 | 敏感度優先、9 階段 | 0.02137 | 0.02115（8 輪） |
+| j45 | 敏感度優先、16 階段（第一階段 1%） | 0.02082 | 0.02056（12 輪） |
+
+**完整 refit 與官方驗證**（alt45 → 敏感度優先 9 階段 → 25 輪座標下降，再 `refit --onebody 5`）：
+
+| | 公開 word（目前最佳） | 本票（第一列 25 輪） | 本票（600 步那列） |
+|---|---:|---:|---:|
+| 改了的 word | 0 | 40,120 / 91,425（一體 1,571 個） | — |
+| error_2 谷底 | 0.01969 | 0.019438 | 0.019383 |
+| lambda_eff（三道門檻都留 1e-6） | 46.86253 | **46.85916** | 46.85976 |
+| 自寫 loader 一趟 Toffoli（`loader_compile.py --tries 8 --block-tries 4`） | 3,609（公開 loader 3,220） | 4,502 | — |
+| 官方驗證 | PASS | PASS（兩個 salt），cost 292,752,867.29 | — |
+
+`build.py` 用自寫 loader 讀回 word 再 refit：lambda_eff 46.858977、T = 15,426、Q = 405。
+lambda_eff 比目前最佳低 0.007%，但 loader 貴了 25%：公開 word 每個 loader 有 5 個免費的
+kernel（bit5 xor bit6 是固定的 low 乘積），座標下降的 ±1、±2 把這個結構打掉了（kernel 0、rank 35）。
+**所以這份解不交**；要交得先讓量化保留 loader 的結構（見結論）。
+
