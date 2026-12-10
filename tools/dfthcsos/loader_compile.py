@@ -52,7 +52,7 @@ def read_words(path):
     return words, tree
 
 
-def compile_family(words, J, brot, out_dir, method="columns", low_bits=4, check=True):
+def compile_family(words, J, brot, out_dir, check=True, **options):
     """編出整組 loader，寫成 .kmb；回傳每個 loader 的統計。"""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -63,7 +63,7 @@ def compile_family(words, J, brot, out_dir, method="columns", low_bits=4, check=
     stats = []
     for k, table in enumerate(tables):
         t0 = time.time()
-        circuit = loader_synth.compile_loader(table, num_vectors, J, brot, low_bits=low_bits, method=method)
+        circuit = loader_synth.compile_loader(table, num_vectors, J, brot, seed=k, **options)
         kmx = circuit.to_kmx(brot, J)
         compiled = km.Circuit(kmx)
         compiled.to_file(out_dir / f"angle_k_{k}.kmb", format="kmb")
@@ -95,16 +95,19 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--J", type=int, default=5)
     parser.add_argument("--brot", type=int, default=7)
-    parser.add_argument("--method", default="columns", choices=sorted(loader_synth.DECOMPOSERS))
+    parser.add_argument("--method", default="blocks", choices=sorted(loader_synth.DECOMPOSERS))
     parser.add_argument("--low-bits", type=int, default=4)
+    parser.add_argument("--block-size", type=int, default=6, help="blocks 法每個 block 的輸出數")
+    parser.add_argument("--tries", type=int, default=1, help="每個 block 用不同亂數跑幾次，取最好的")
     parser.add_argument("--no-check", action="store_true")
     args = parser.parse_args()
     words, _ = read_words(args.words)
     log(f"word 表 {words.shape}，J={args.J}，brot={args.brot}，方法 {args.method}")
-    stats = compile_family(words, args.J, args.brot, args.out, method=args.method,
-                           low_bits=args.low_bits, check=not args.no_check)
+    options = {"method": args.method, "low_bits": args.low_bits,
+               "block_size": args.block_size, "tries": args.tries}
+    stats = compile_family(words, args.J, args.brot, args.out, check=not args.no_check, **options)
     total = sum(s["toffoli"] for s in stats)
-    report = {"J": args.J, "brot": args.brot, "method": args.method, "low_bits": args.low_bits,
+    report = {"J": args.J, "brot": args.brot, **options,
               "toffoli_per_pass": total, "max_qubits": max(s["qubits"] for s in stats), "loaders": stats}
     Path(f"{args.out}.loaders.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
     log(f"一趟共 {total} Toffoli，最多 {report['max_qubits']} qubit")
