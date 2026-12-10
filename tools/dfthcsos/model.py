@@ -63,18 +63,16 @@ class Problem:
 def error2(pb, w):
     """error_2 的平方與它對 w 的梯度。"""
     R, B, C = w.shape
-    Wm = np.zeros((R * B, R * C))  # 區塊對角：第 r 塊是 w_r
-    for r in range(R):
-        Wm[r * B:(r + 1) * B, r * C:(r + 1) * C] = w[r]
-    Z = pb.M @ Wm
-    gram = Wm.T @ Z
-    ZG = Z @ gram
+    # Wm 是區塊對角矩陣（第 r 塊是 w_r），只算非零的區塊，比整塊相乘快好幾倍
+    Z = np.concatenate([pb.M[:, r * B:(r + 1) * B] @ w[r] for r in range(R)], axis=1)  # M Wm
+    gram = np.concatenate([w[r].T @ Z[r * B:(r + 1) * B] for r in range(R)], axis=0)  # Wm^T M Wm
     linear = 0.0
     grad = np.empty_like(w)
     for r in range(R):
         Tw = pb.Tp[r] @ w[r]
         linear += np.sum(w[r] * Tw)
-        grad[r] = 4 * (ZG[r * B:(r + 1) * B, r * C:(r + 1) * C] - Tw)
+        ZG = Z[r * B:(r + 1) * B] @ gram[:, r * C:(r + 1) * C]  # (M Wm Gram) 的第 r 塊
+        grad[r] = 4 * (ZG - Tw)
     value = np.sum(gram * gram) - 2 * linear + pb.TT
     return value, grad
 
@@ -122,12 +120,12 @@ def evaluate(pb, w, h, with_grad=True):
 
     def from_h1(G):
         """對 h1' 的梯度 G → 對 (w, h) 的梯度（經過 z 與 t）。"""
-        gz = np.einsum("ip,pq,iq->i", pb.U, G, pb.U).reshape(w.shape[:2])
+        gz = np.sum((pb.U @ G) * pb.U, axis=1).reshape(w.shape[:2])  # u_i^T G u_i
         gt = np.einsum("rb,rbc->rc", gz, w)  # 經過 t 的那一項
         return gz[:, :, None] * t[:, None, :] + gt[:, None, :], gt
 
     # d(lambda_k) = e_k^T d(h1') e_k，所以 error_1^2 對 h1' 的梯度如下
-    g = np.einsum("jp,pq,jq->j", pb.V, D, pb.V)
+    g = np.sum((pb.V @ D) * pb.V, axis=1)  # v_j^T D v_j
     coef = np.zeros(N)
     coef[cols] = g[rows]
     grads = {
