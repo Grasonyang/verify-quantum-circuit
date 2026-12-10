@@ -105,8 +105,10 @@ def sha256(path: Path) -> str:
 
 
 def build_zip(sub: Path, files: list[Path], label: str) -> Path:
-    ZIP_DIR.mkdir(parents=True, exist_ok=True)
-    out = ZIP_DIR / f"{label}.zip"
+    # 比賽規定上傳的檔名一定要是 submission.zip，所以每次放在自己的時間資料夾裡
+    folder = ZIP_DIR / label
+    folder.mkdir(parents=True, exist_ok=True)
+    out = folder / "submission.zip"
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for p in files:
             zf.write(p, p.relative_to(sub).as_posix())
