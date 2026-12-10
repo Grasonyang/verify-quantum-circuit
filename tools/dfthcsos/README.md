@@ -36,12 +36,74 @@ VERIFY_OUT=out/verify scripts/verify.sh dfthcsos out/dfthcsos         # 官方�
 | `shapes.py` | #9：逐點掃 (R, B, C, brot, J) 的 T、Q，loader Toffoli 的兩種估計，只換 J 時 loader 的打平門檻 |
 | `feasibility.py` | #9：從目前的分解改出新形狀（刪欄／拆欄、刪向量、刪區塊、重新量化），算 error_2 谷底，夠低就 refit |
 | `wordsearch.py` | #9：二體 word 一次改一個 ±1 的局部搜尋，看 word 的自由度能把 error_2 壓多低 |
+| `loader_compile.py` | 自寫 angle loader 編譯器（#11）的主程式：angle word → `angle_k_*.kmb`，並用官方模擬檢查 |
+| `loader_table.py` | 每個 ANGLE_k 的差分 delta、kernel 組合、dead word |
+| `loader_synth.py` | 一個 loader 的合成：快取 → 乘積 → 線性剩餘 → 反算 |
+| `loader_blocks.py` | 乘積的分解：block 貪婪法 |
+| `loader_circuit.py` | 追蹤每個 qubit 是位址的哪個函數，產生閘與 `.kmx` 文字 |
+| `gf2.py` | GF(2) 線性代數（向量是 Python int） |
+| `test_loader.py` | 編譯器的測試（小亂數表編譯後用官方模擬讀回比對） |
+
+## 自寫 angle loader 編譯器（#11）
+
+```bash
+.venv/bin/python tools/dfthcsos/loader_compile.py --words <submission.npz> --out <資料夾> --tries 8   # 約 30 秒
+.venv/bin/python tools/dfthcsos/loader_compile.py --words <npz> --out <資料夾> --J 3                  # 換 J
+.venv/bin/python -m unittest tools/dfthcsos/test_loader.py
+```
+
+`--words` 是含 `angle_words` 的 npz（`build.py` 寫出的 `submission.npz` 就有），或一個 loader 資料夾。
+把輸出的 `angle_k_*.kmb` 和同一份 `submission.npz` 放在一起就是完整提交；word 不同時用
+`build.py --loaders <輸出> --tree <npz> --weights <npz>` 重新 refit。
+
+**ANGLE_k 的契約**（官方 `SCORING_README.md`）：75 個 word 每 J 個一批，ANGLE_k 把
+`batch[k] XOR batch[k-1]` XOR 進 `word_0..word_{J-1}`（各 brot 個 qubit），`selection` 剛好
+`ceil(log2(1219)) = 11` 個 qubit，其他 qubit 用完要歸零、不留相位；同一個電路正向、反向各跑一次，
+Toffoli 數是模擬時每個 shot 實際執行的 CCX/CCZ/CSWAP 平均（兩趟合計）。每個電路最多 128 qubit。
+
+**做法**（和公開 loader 同一類：先快取 feature，再用乘積，最後量測反算）：
+
+1. 位址拆成 bank（高 7 位元，77 個）× low（低 4 位元，16 欄）。
+2. kernel：λ·delta = 0 的 word 位元組合在正向（暫存器裝 batch[k-1]）和反向（裝 batch[k]）時值一樣，
+   疊到一個 pivot qubit 上就是免費的 feature，而且 pivot 的 delta 會自動對。公開表每個 word 的
+   bit5 xor bit6 都是固定的 low 乘積，所以 k ≥ 1 的 loader 各有 5 個。
+3. 快取：bank 與 low 的位元單項式 AND 進 ancilla，直到所有「只看 bank」與「只看 low」的函數都是
+   現有 qubit 的 XOR（69 + 11 − kernel 個 Toffoli）。
+4. 乘積：模掉這些之後每個輸出是 76 × 15 的矩陣。`(A(a)+L(y))·(A(b)+L(x))` 一個 Toffoli 貢獻
+   `a⊗x + b⊗y`，用 CX 扇出加進一組輸出。6 個輸出一個 block：只要每個 bank 的那一列落在
+   `span{c⊗x, c⊗y}` 裡，bank 係數就能線性解，所以只需貪婪地挑「c⊗平面」張出包含 RS（約 76 維）的空間。
+5. 線性剩餘用 CX/X 補，ancilla 用 HMR + 條件 CZ 反算（不花 Toffoli）。
+
+**結果**（current best 的 npz，官方驗證 3 個 salt 都 PASS，margin 不變）：
+
+| | 一趟 Toffoli | T | Q | cost |
+|---|---:|---:|---:|---:|
+| 公開 loader（ozertuu） | 3,220 | 12,862 | 405 | 244,112,066.19 |
+| 本編譯器，每欄配對（`--method columns`） | 4,210 | 14,842 | 405 | 281,691,127.85 |
+| 本編譯器，block（預設，`--tries 8`） | **3,651** | 13,724 | 405 | 260,472,243.54 |
+| 本編譯器，J = 3（25 個 loader） | 4,919 | 16,260 | 391 | 297,936,023.38 |
+
+- 每個 loader：k = 0 是 80 + 195，group 開頭（1、5、7、11，30 個獨立輸出）75 + 195，
+  其他（23–24 個獨立輸出）75 + 151–156。公開的是 238–244 與 199–205。
+- **J = 3 比 J = 5 差 14%**：每個 loader 都要付約 80 的快取，25 個 loader 比 15 個多付約 800；
+  Q 只少 14（405 → 391）。J = 3 要贏 J = 5 的 3,651，一趟得低於約 3,900；要贏公開的 3,220，得低於約 3,450。
+  另外 J = 3 的分批破壞了 bit5 xor bit6 的 kernel。
+- **換 word 表也能編**：dead word 全換亂數（919 個不同）→ 4,467、PASS；dead word 只換 bit 1–5、保留
+  bit 0 與 bit5 xor bit6 → 3,742、PASS；改一個 live word（±1）→ 3,658，`build.py` refit 後三個 salt 都
+  PASS（cost 260,738,895.69）。改 40 個 live word 時 refit 回不到門檻內（不是 loader 的問題）。
+
+**為什麼還差 431**：這個架構下，block 法每個輸出約 6.4 個乘積已接近「通用資料」的極限
+（block 太小沒得共用，太大則找不到落在 RS 裡的 c⊗平面，要先加浪費的方向）。公開 loader 每個輸出約 5 個，
+靠的是和 word 表一起設計：dead word 的值被設成讓特定 block 裡出現低秩元素、整欄歸零（作者在 GPU 上搜了
+數小時），group 開頭的 loader 則改用 bank 8 位元 × low 3 位元、快取 143 個 bank 函數並在 82 個 ancilla 裡
+滑動。把 dead word 隨機化，本編譯器的結果也會變差（3,651 → 3,742 / 4,467），表示公開表的 dead word
+確實帶著結構。下一步可能的方向：dead word 與分解一起搜、group 開頭 loader 的 low 3 位元 + 滑動快取。
 
 ## 哪些是自己的、哪些是沿用的
 
 | 部分 | 來源 |
 |---|---|
-| 15 個 loader 電路 `angle_k_*.kmb`（一趟 3,220 Toffoli） | 沿用公開的 ozertuu 資料集（scope 允許，自寫 loader 是 #11） |
+| 15 個 loader 電路 `angle_k_*.kmb`（一趟 3,220 Toffoli） | 沿用公開的 ozertuu 資料集；自寫編譯器 `loader_compile.py`（#11）目前一趟 3,651，還比不上，所以 pipeline 預設仍用公開的 |
 | angle word（brot 7、J 5）與 Givens 樹 `tree_edges` | 沿用：word 寫死在 loader 裡，而 word 是在這棵樹上定義的，換樹就要換 loader |
 | 向量 `U` | 自己算：模擬 loader 讀回 word，在樹上解碼 |
 | 權重 `W`、`H2_I` | 自己的 refit（`fit.py`），起點是公開表格的權重 |
