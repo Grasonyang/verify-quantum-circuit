@@ -8,12 +8,16 @@
             （Lambda > 49 離得很遠，最後只檢查）
 
 方法（作者自己的寫法，不是抄公開 notebook）：
-  1. fit_error2：只看 error_2，用 L-BFGS-B（下界 0）擬合 w。
-  2. refine：augmented Lagrangian（PHR 形式）+ L-BFGS-B，三個限制一起處理。
-  3. land：最後用牛頓投影把限制精確落在「門檻 - margin」上，保證餘量。
+  1. refine：augmented Lagrangian（PHR 形式）+ L-BFGS-B（w、h 的下界 0），三個限制一起處理。
+     乘子的起點用非負最小平方估計，第一輪才不會離開可行區域太遠。
+  2. land：最後用牛頓投影把貼近的限制精確落在「門檻 - margin」上，保證餘量。
 
 公開 notebook（goodpjw2008 的 SQP、平滑一範數）的作法只拿來理解問題，
 這裡沒有複製它們的程式。
+
+注意：error_1 用 |overlap| 做一對一配對，h1' 有幾乎重複的特徵值時配對會跳，
+error_1 不連續，L-BFGS-B 的 line search 會失敗（訊息 ABNORMAL）。從公開權重出發時
+影響不大；從亂數權重出發時常卡在這裡（見 README）。
 """
 
 import numpy as np
@@ -33,27 +37,6 @@ def pack(w, h):
 def unpack(x, shape):
     R, B, C = shape
     return x[: R * B * C].reshape(R, B, C), x[R * B * C:].reshape(R, C)
-
-
-def fit_error2(pb, w0, iters=20000, log=print):
-    """只擬合 error_2：w >= 0 的 L-BFGS-B。"""
-    shape = w0.shape
-
-    def fun(x):
-        value, grad = model.error2(pb, x.reshape(shape))
-        return value, grad.ravel()
-
-    count = [0]
-
-    def report(xk):
-        count[0] += 1
-        if count[0] % 2000 == 0:
-            log(f"  error_2 擬合 {count[0]:6d} 步：error_2 = {np.sqrt(fun(xk)[0]):.6f}")
-
-    res = minimize(fun, w0.ravel(), jac=True, method="L-BFGS-B",
-                   bounds=[(0, None)] * w0.size, callback=report,
-                   options={"maxiter": iters, "maxcor": 30, "ftol": 0, "gtol": 0})
-    return res.x.reshape(shape)
 
 
 class Targets:
@@ -148,7 +131,7 @@ def refine(pb, w, h, targets, rounds=12, iters=1500, rho=1e4, log=print):
         violation = np.max(np.maximum(c, 0))
         log(f"  第 {rnd + 1:2d} 輪：lambda_eff = {m['lambda_eff']:.9f}  pos = {m['pos']:.6f}  "
             f"error_1 = {m['error_1']:.9f}  error_2 = {m['error_2']:.9f}  E_gap = {m['E_gap']:.9f}  "
-            f"mu = {np.array2string(mu, precision=3)}  rho = {rho:g}")
+            f"mu = {np.array2string(mu, precision=3)}  rho = {rho:g}  ({res.nit} 步, {res.message})")
         if violation > 0.25 * last_violation:
             rho *= 4
         last_violation = violation
