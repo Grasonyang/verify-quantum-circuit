@@ -98,13 +98,16 @@ def main():
     parser.add_argument("--method", default="blocks", choices=sorted(loader_synth.DECOMPOSERS))
     parser.add_argument("--low-bits", type=int, default=4)
     parser.add_argument("--block-size", type=int, default=6, help="blocks 法每個 block 的輸出數")
-    parser.add_argument("--tries", type=int, default=1, help="每個 block 用不同亂數跑幾次，取最好的")
+    parser.add_argument("--tries", type=int, default=1, help="輸出分組打亂幾次，取最好的")
+    parser.add_argument("--block-tries", type=int, default=1, help="每個 block 的貪婪跑幾次，取最好的")
+    parser.add_argument("--no-reuse", action="store_true", help="不讓後面的 block 吸收前面的乘積")
     parser.add_argument("--no-check", action="store_true")
     args = parser.parse_args()
     words, _ = read_words(args.words)
     log(f"word 表 {words.shape}，J={args.J}，brot={args.brot}，方法 {args.method}")
     options = {"method": args.method, "low_bits": args.low_bits,
-               "block_size": args.block_size, "tries": args.tries}
+               "block_size": args.block_size, "tries": args.tries,
+               "block_tries": args.block_tries, "reuse": not args.no_reuse}
     stats = compile_family(words, args.J, args.brot, args.out, check=not args.no_check, **options)
     total = sum(s["toffoli"] for s in stats)
     report = {"J": args.J, "brot": args.brot, **options,
