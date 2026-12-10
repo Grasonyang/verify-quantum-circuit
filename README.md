@@ -1,7 +1,9 @@
 # verify-quantum-circuit
 
 Kaggle 競賽 [Google Verifiable Quantum Circuit Compilation](https://www.kaggle.com/competitions/google-verifiable-quantum-circuit-compilation) 的工作目錄。
-三題（invsqrt、dqi、dfthcsos）各交一份 kickmix 電路，官方驗證程式算出 score，越低越好。
+三題（invsqrt、dqi、dfthcsos）各交一份 kickmix 電路，官方驗證程式算出每題的成本（越低越好），總分是三題「參考成本 ÷ 成本」的幾何平均（越高越好）。
+
+**先讀 [`docs/progress.md`](docs/progress.md)**：白話的進度總覽，包括目前成績、試過什麼、為什麼失敗、下一步。
 
 ## 目錄
 
