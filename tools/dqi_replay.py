@@ -121,8 +121,12 @@ def free_masks(profile: Path, cuts: list[int], num_qubits: int) -> np.ndarray:
     # 症狀 qubit 在第一次用到之前持有輸入
     first = np.full(num_qubits, np.iinfo(np.int64).max)
     np.minimum.at(first, iv[:, 0], iv[:, 1])
+    # 最後一次用到之後持有輸出（要還原的症狀）
+    last = np.full(num_qubits, -1)
+    np.maximum.at(last, iv[:, 0], iv[:, 2])
     for q in np.flatnonzero(syndrome):
         free[cuts_arr <= first[q], q] = False
+        free[cuts_arr > last[q], q] = False
     return free
 
 
