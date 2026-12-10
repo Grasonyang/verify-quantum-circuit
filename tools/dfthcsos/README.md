@@ -40,6 +40,8 @@ VERIFY_OUT=out/verify scripts/verify.sh dfthcsos out/dfthcsos         # 官方�
 | `loader_table.py` | 每個 ANGLE_k 的差分 delta、kernel 組合、dead word |
 | `loader_synth.py` | 一個 loader 的合成：快取 → 乘積 → 線性剩餘 → 反算 |
 | `loader_blocks.py` | 乘積的分解：block 貪婪法 |
+| `loader_reuse.py` | 前面 block 的乘積免費扇出到後面 block 的輸出，降低列空間的維度 |
+| `loader_bigblock.py` | 大 block 的分解（low 3 位元，整個 loader 一個 block）；目前沒有接進編譯器，原因見下面第二輪 |
 | `loader_circuit.py` | 追蹤每個 qubit 是位址的哪個函數，產生閘與 `.kmx` 文字 |
 | `gf2.py` | GF(2) 線性代數（向量是 Python int） |
 | `test_loader.py` | 編譯器的測試（小亂數表編譯後用官方模擬讀回比對） |
@@ -47,7 +49,7 @@ VERIFY_OUT=out/verify scripts/verify.sh dfthcsos out/dfthcsos         # 官方�
 ## 自寫 angle loader 編譯器（#11）
 
 ```bash
-.venv/bin/python tools/dfthcsos/loader_compile.py --words <submission.npz> --out <資料夾> --tries 8   # 約 30 秒
+.venv/bin/python tools/dfthcsos/loader_compile.py --words <submission.npz> --out <資料夾> --tries 8 --block-tries 4   # 約 5 分鐘
 .venv/bin/python tools/dfthcsos/loader_compile.py --words <npz> --out <資料夾> --J 3                  # 換 J
 .venv/bin/python -m unittest tools/dfthcsos/test_loader.py
 ```
@@ -73,6 +75,9 @@ Toffoli 數是模擬時每個 shot 實際執行的 CCX/CCZ/CSWAP 平均（兩趟
    `a⊗x + b⊗y`，用 CX 扇出加進一組輸出。6 個輸出一個 block：只要每個 bank 的那一列落在
    `span{c⊗x, c⊗y}` 裡，bank 係數就能線性解，所以只需貪婪地挑「c⊗平面」張出包含 RS（約 76 維）的空間。
 5. 線性剩餘用 CX/X 補，ancilla 用 HMR + 條件 CZ 反算（不花 Toffoli）。
+6. （第二輪）後面的 block 先吸收前面 block 的乘積（`loader_reuse.py`，預設開，`--no-reuse` 關）：
+   乘積多扇出幾個輸出不花 Toffoli，挑一組使 block 的列空間降 k 維（每 W 個前面的乘積約降 1 維）。
+   每個 block 的貪婪跑 `--block-tries` 次取最好的。
 
 **結果**（current best 的 npz，官方驗證 3 個 salt 都 PASS，margin 不變）：
 
@@ -80,7 +85,8 @@ Toffoli 數是模擬時每個 shot 實際執行的 CCX/CCZ/CSWAP 平均（兩趟
 |---|---:|---:|---:|---:|
 | 公開 loader（ozertuu） | 3,220 | 12,862 | 405 | 244,112,066.19 |
 | 本編譯器，每欄配對（`--method columns`） | 4,210 | 14,842 | 405 | 281,691,127.85 |
-| 本編譯器，block（預設，`--tries 8`） | **3,651** | 13,724 | 405 | 260,472,243.54 |
+| 本編譯器，block（第一輪，`--tries 8`） | 3,651 | 13,724 | 405 | 260,472,243.54 |
+| 本編譯器，block + 吸收前面的乘積 + `--block-tries 4`（第二輪） | **3,609** | 13,640 | 405 | 258,877,980.32 |
 | 本編譯器，J = 3（25 個 loader） | 4,919 | 16,260 | 391 | 297,936,023.38 |
 
 - 每個 loader：k = 0 是 80 + 195，group 開頭（1、5、7、11，30 個獨立輸出）75 + 195，
@@ -92,18 +98,54 @@ Toffoli 數是模擬時每個 shot 實際執行的 CCX/CCZ/CSWAP 平均（兩趟
   bit 0 與 bit5 xor bit6 → 3,742、PASS；改一個 live word（±1）→ 3,658，`build.py` refit 後三個 salt 都
   PASS（cost 260,738,895.69）。改 40 個 live word 時 refit 回不到門檻內（不是 loader 的問題）。
 
-**為什麼還差 431**：這個架構下，block 法每個輸出約 6.4 個乘積已接近「通用資料」的極限
-（block 太小沒得共用，太大則找不到落在 RS 裡的 c⊗平面，要先加浪費的方向）。公開 loader 每個輸出約 5 個，
-靠的是和 word 表一起設計：dead word 的值被設成讓特定 block 裡出現低秩元素、整欄歸零（作者在 GPU 上搜了
-數小時），group 開頭的 loader 則改用 bank 8 位元 × low 3 位元、快取 143 個 bank 函數並在 82 個 ancilla 裡
-滑動。把 dead word 隨機化，本編譯器的結果也會變差（3,651 → 3,742 / 4,467），表示公開表的 dead word
-確實帶著結構。下一步可能的方向：dead word 與分解一起搜、group 開頭 loader 的 low 3 位元 + 滑動快取。
+### 第二輪（2026-12-10）：拆解公開 loader、試過的方向
+
+**公開 loader 的結構**（把 `.kmb` 轉成 `.kmx`，逐閘追蹤每個 qubit 是位址的哪個函數）：
+
+- 非 group 開頭（205 = 6 + 44 + 24 + 8 + 123）：82 個 ancilla 是 6 個 low AND、44 個純 bank 函數、
+  **24 個存起來的乘積**、8 個「乘積 × low 指示函數」，再加 123 個寫進 word 的乘積。那 24 個乘積每個都多帶
+  一個新的 bank 方向（bank 方向總共到 76 / 77 維），所以它們**同時是 bank 快取和乘積**。
+  乘積類的操作 123 + 24 + 8 = 155，和本編譯器的 150–155 一樣；差別全在快取：公開 50 個純快取，本編譯器 75 個。
+- group 開頭（239 = 144 + 95）：bank 8 位元 × low 3 位元，95 個乘積的因子**全都是純 bank + low 函數**
+  （也就是本編譯器的張量模型），bank 函數總共 143 個 AND：先建 72 個永久的，再 71 個用完就 HMR 的暫存；
+  前 26 個乘積只用到一開始建好的 91 維 span。
+- 數一下自由度：一般模型（任意 feature 的乘積）非 group 開頭的下界約 202，公開 205；
+  本編譯器的張量模型（low 4 位元、6 個輸出一個 block）下界約 220，實際 225–230。
+
+**試過的方向**（公開 word 表，15 個 loader 一趟的 Toffoli；第一輪是 3,651）：
+
+| 方向 | 結果 | 說明 |
+|---|---:|---|
+| 前面 block 的乘積扇出到後面的 block（`loader_reuse.py`） | 3,625 | 列空間降 2–7 維，但貪婪法在 RS 變小時要先浪費，省得不多 |
+| 再加每 block 貪婪 4 次 | **3,609** | 官方驗證 3 salt PASS，cost 258,877,980.32 |
+| block 5 個輸出 / 7 個輸出 | 3,864 / 更差 | 6 最好 |
+| 後面 block 改大（6, 6, 7, 7, 7） | 3,687 | 同上 |
+| dead word 當 don't care（樂觀上界，不管前後 loader 的一致性） | 0 改善 | dead word 只佔 1%，每個 bank 列只多幾個自由位元，碰不到 15 維的餘維 |
+| low 3 位元、整個 loader 一個 block（`loader_bigblock.py`） | 乘積 97 / 85 / 103 | loader 1 / 2 / 0；加上 145 的快取 = 242 / 230 / 251，group 開頭可比現在省約 26 |
+| 上面那個 + 滑動 bank 快取 | 做不出來 | 見下 |
+
+**low 3 位元為什麼接不上**：bank 函數要 144 個 AND，82 個 ancilla 放不下，只能邊算邊丟。
+但本編譯器的 bank 係數是逐 bank 線性解出來的，每個乘積的 a、b 都是隨機的 152 維向量：
+(1) 之後的乘積要用到的 span 在前 30 個乘積都是滿的（152 維），什麼都不能丟；
+(2) 一個 AND p·q（p、q 是活著的函數）要能蓋到任意指定的新方向，活著的 span 要先有約 77 維。
+兩個加起來超過 91 維（82 個 ancilla + 9 個免費的）。公開的 group 開頭能做，是因為它的分解讓前 26 個乘積
+只用到預先建好的 span，之後每個乘積只多一個新方向；這需要「bank 向量受 span 限制」的分解法，
+逐 bank 線性解做不到。補相位那一半是可行的：約 12 個隨機 AND 當地基，兩兩相乘就張滿 153 維，
+任何丟掉的方向都能只用條件 CZ / Z 反算。
+
+**結論**：打平（≤ 3,220）要每種 loader 都追上公開的（非 group 開頭 ≈ 205，已經在自由度下界附近）。
+本編譯器還差的兩塊：(a) 非 group 開頭用「同時是 bank 快取的乘積」（約 −24 × 10），需要能處理因子裡帶著
+bank × low 項的分解；(b) group 開頭用 low 3 位元 + 受 span 限制的分解（約 −26 × 5）。兩個都不是現在的
+逐 bank 線性解能做到的。
+
+另外注意：官方模擬是逐位址的基底態，所以「Z 基底量測一個位址的函數再用古典條件 CX」在模擬裡也會對，
+但在真正的疊加態上會塌縮 selection，不是合法的電路，沒有用。
 
 ## 哪些是自己的、哪些是沿用的
 
 | 部分 | 來源 |
 |---|---|
-| 15 個 loader 電路 `angle_k_*.kmb`（一趟 3,220 Toffoli） | 沿用公開的 ozertuu 資料集；自寫編譯器 `loader_compile.py`（#11）目前一趟 3,651，還比不上，所以 pipeline 預設仍用公開的 |
+| 15 個 loader 電路 `angle_k_*.kmb`（一趟 3,220 Toffoli） | 沿用公開的 ozertuu 資料集；自寫編譯器 `loader_compile.py`（#11）目前一趟 3,609，還比不上，所以 pipeline 預設仍用公開的 |
 | angle word（brot 7、J 5）與 Givens 樹 `tree_edges` | 沿用：word 寫死在 loader 裡，而 word 是在這棵樹上定義的，換樹就要換 loader |
 | 向量 `U` | 自己算：模擬 loader 讀回 word，在樹上解碼 |
 | 權重 `W`、`H2_I` | 自己的 refit（`fit.py`），起點是公開表格的權重 |
