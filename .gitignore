@@ -39,3 +39,6 @@ results/*
 
 # Claude Code session lock
 .claude/scheduled_tasks.lock
+
+# Node (tools/*)
+node_modules/
