@@ -10,6 +10,9 @@ Kaggle 競賽 [Google Verifiable Quantum Circuit Compilation](https://www.kaggle
 | `src/q1_invsqrt/` `src/q2_dqi/` `src/q3_dfthcsos/` | 每題自己寫的程式，編號依官方的 Benchmark I、II、III |
 | `scripts/verify.sh` | 用官方驗證程式驗一份提交 |
 | `scripts/baseline.sh` | 驗官方範例提交，結果在 `results/baseline/` |
+| `scripts/experiment.py` | 實驗工具：快檢 → 多 salt 官方驗證 → 記錄 → 更新最佳 |
+| `scripts/smoke.py` | 快速檢查（metric 格式檢查 + 各題快檢），幾秒 |
+| `scripts/dqi_queue.sh` | dqi 佇列：同一時間只跑一個會載入 dqi 電路的工作 |
 | `out/` | 產生的電路與驗證結果（不進 git） |
 | `results/` | 實驗輸出與舊資料（不進 git） |
 | `~/.datasets/google-vqcc/data/` | 比賽資料：官方驗證程式、範例提交、題目 PDF |
@@ -36,8 +39,28 @@ scripts/verify.sh invsqrt out/invsqrt.kmb
 | dqi | 2.44e13 | 3 分 45 秒 | 9.3 GB |
 | dfthcsos | 3.36e9 | 33 秒 | 1.1 GB |
 
+## 實驗
+
+```bash
+.venv/bin/python scripts/experiment.py run invsqrt --label 新加法器 --submission out/invsqrt.kmb
+.venv/bin/python scripts/experiment.py run invsqrt --label v2 --gen "python src/q1_invsqrt/build.py {out}"
+.venv/bin/python scripts/experiment.py best          # 各題目前最佳
+.venv/bin/python scripts/experiment.py log invsqrt   # 最近的實驗
+```
+
+1. 有 `--gen` 就先跑產生器，`{out}` 換成這次實驗的輸出路徑。
+2. 快檢（`scripts/smoke.py`）：Kaggle metric 的格式檢查（指令白名單、id 上限、register 數、npz 規格），
+   加上 invsqrt 抽樣模擬、dfthcsos 1 shot/address。幾秒內擋掉壞掉的電路。
+3. 官方驗證跑 3 個固定的 salt（`--n-salts`、`--salts` 可改），記下每個 salt 的成本與平均。
+4. 每次實驗加一行到 `results/experiments/<題目>/ledger.jsonl`；所有 salt 都 PASS 且平均成本比目前最佳低，
+   就更新 `best.json` 並把提交複製到 `best/`。
+
+「變好」看多個 salt 的平均成本：public 與 private 排行榜用不同的秘密 salt（issue #5）。
+
 ## 記憶體
 
 gx10 的 CPU 與 GPU 共用記憶體，用光就要硬重開，規則見 `AGENTS.md`。
-dqi 的電路不要在 Jupyter kernel 裡載入，一律用 `scripts/verify.sh dqi` 跑，一次一個。
+dqi 的電路不要在 Jupyter kernel 裡載入，一律用 `scripts/verify.sh dqi` 跑。
+`verify.sh dqi` 與 `smoke.py dqi` 會自動經過 `scripts/dqi_queue.sh` 排隊（`~/.cache/vqcc/dqi.lock`），
+一次只跑一個，並等到可用記憶體至少 16 GB 才開始。
 `scripts/verify.sh` 的第一個參數是官方的題目名稱（`invsqrt`、`dqi`、`dfthcsos`），不是 `src/` 下的資料夾名稱。
