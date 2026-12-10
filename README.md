@@ -27,6 +27,7 @@ Kaggle 競賽 [Google Verifiable Quantum Circuit Compilation](https://www.kaggle
 | `tools/invsqrt_toffoli_scan.py` | 找恆為 0／1 或等於 XOR 的多餘 Toffoli |
 | `tools/invsqrt_qubit_roles.py` | 在指定指令猜每個 qubit 存的是 x、k、m、s、r、y 的哪個 bit |
 | `tools/invsqrt_span_trace.py` | invsqrt 的 affine span 追蹤：哪些 bit（s、r、帶號餘數 c1、m、k）能由 qubit 的 XOR 取出、何時出現或消失；`verify` 對全部 x 窮舉確認 |
+| `tools/invsqrt_mirror_compare.py` | invsqrt 正向與反算的比較：`rounds` 用延後相位修正的 HMR 位元把除法一輪一輪對起來、列每輪 Toffoli；`span` 比較兩個指令點的狀態，`--verify` 對全部 x 窮舉確認 |
 | `tools/dfthcsos/` | dfthcsos 提交的 pipeline（`build.py` 一條指令產生提交）與成本計算機 `costs.py`，見該資料夾的 README |
 | `tools/invsqrt_plan1_model.py` | invsqrt 新架構（短開根號 + 多項式）的位元精確定點模型：全部 x 的誤差／tol、min_margin，搜尋最小位寬 |
 | `tools/invsqrt_block_bench.py` | kickmix 區塊實測：加減（依 ancilla 數）、非回復除法一輪、開根號、截斷平方／乘法、雙射步 |
