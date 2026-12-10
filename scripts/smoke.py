@@ -61,10 +61,13 @@ class SmokeFail(Exception):
 
 
 def check_regular_file(path):
-    """metric 只收一般檔案：不能是 symlink、hard link 或特殊檔案。"""
+    """metric 只收一般檔案：不能是 symlink 或特殊檔案。
+
+    hard link 不檢查：上傳前會打包成 zip，zip 裡不會有 hard link。
+    """
     info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
-        raise SmokeFail(f"{path} 必須是一般檔案（不能是 link 或特殊檔案）")
+    if not stat.S_ISREG(info.st_mode):
+        raise SmokeFail(f"{path} 必須是一般檔案（不能是 symlink 或特殊檔案）")
 
 
 def read_circuit(path, max_registers):
@@ -277,7 +280,8 @@ def main():
     parser.add_argument("--json", type=Path, help="把結果寫成 JSON 檔")
     args = parser.parse_args()
 
-    path = args.submission.resolve()
+    # 用 absolute() 而不是 resolve()：resolve() 會把 symlink 解開，就檢查不到了
+    path = args.submission.absolute()
 
     # dqi 會載入整個電路：還沒排隊就去 dqi 佇列排隊，拿到鎖後重新執行自己。
     if args.task == "dqi" and not os.environ.get("VQCC_DQI_LOCKED"):
