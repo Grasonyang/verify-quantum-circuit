@@ -13,6 +13,7 @@ Kaggle 競賽 [Google Verifiable Quantum Circuit Compilation](https://www.kaggle
 | `scripts/experiment.py` | 實驗工具：快檢 → 多 salt 官方驗證 → 記錄 → 更新最佳 |
 | `scripts/smoke.py` | 快速檢查（metric 格式檢查 + 各題快檢），幾秒 |
 | `scripts/dqi_queue.sh` | dqi 佇列：同一時間只跑一個會載入 dqi 電路的工作 |
+| `tools/invsqrt_profile.py` | invsqrt 電路剖面：逐指令 live-qubit 數、各階段 Toffoli、rotation 權重位元 |
 | `out/` | 產生的電路與驗證結果（不進 git） |
 | `results/` | 實驗輸出與舊資料（不進 git） |
 | `~/.datasets/google-vqcc/data/` | 比賽資料：官方驗證程式、範例提交、題目 PDF |
