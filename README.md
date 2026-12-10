@@ -30,6 +30,7 @@ Kaggle 競賽 [Google Verifiable Quantum Circuit Compilation](https://www.kaggle
 | `tools/invsqrt_qubit_roles.py` | 在指定指令猜每個 qubit 存的是 x、k、m、s、r、y 的哪個 bit |
 | `tools/invsqrt_span_trace.py` | invsqrt 的 affine span 追蹤：哪些 bit（s、r、帶號餘數 c1、m、k）能由 qubit 的 XOR 取出、何時出現或消失；`verify` 對全部 x 窮舉確認 |
 | `tools/invsqrt_mirror_compare.py` | invsqrt 正向與反算的比較：`rounds` 用延後相位修正的 HMR 位元把除法一輪一輪對起來、列每輪 Toffoli；`span` 比較兩個指令點的狀態，`--verify` 對全部 x 窮舉確認 |
+| `tools/invsqrt_product_match.py` | 兩份 invsqrt 電路是不是同一份改出來的：比每個 Toffoli 乘積（x 的函數）的指紋，不受 qubit 編號與順序影響；列共有比例與對應位置（#55） |
 | `tools/invsqrt_kmb_diff.py` | 兩份 invsqrt 電路逐段比對：difflib 對齊指令（量測位元編號不算），配 `invsqrt_profile.py --csv` 列出每塊不同處的 Toffoli 差，`--show` 印指令 |
 | `tools/invsqrt_lsb_drop.py` | 把 Entangled 39q「除法每列拿掉除數最低位 s3」的改寫套到別的電路（只改正向）；在 19ac00a3 上精度不夠，留作可重現的反例（#39） |
 | `tools/dfthcsos/` | dfthcsos 提交的 pipeline（`build.py` 一條指令產生提交）與成本計算機 `costs.py`，見該資料夾的 README |
