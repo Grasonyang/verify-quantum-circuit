@@ -18,6 +18,7 @@ import itertools
 import numpy as np
 
 from gf2 import Basis, bits_of, from_bools, to_bools
+import loader_blocks
 from loader_circuit import LoaderCircuit
 
 QUBIT_CAP = 128
@@ -62,30 +63,67 @@ def column_matrix(func, bank, low, num_banks, num_cols):
     return M
 
 
-def decompose_columns(residual, ctx):
-    """最簡單的分解：同一個輸出的欄兩兩配對，每對一個乘積（約 rank/2 個 Toffoli）。
+def decompose_columns(matrices, ctx):
+    """最簡單的分解：同一個輸出的欄兩兩配對，每對一個乘積（每個輸出約 8 個 Toffoli）。"""
+    width = ctx["num_cols"] - 1
+    products = []
+    for j, M in enumerate(matrices):
+        cols = [l for l in range(width) if M[:, l].any()]
+        for i in range(0, len(cols), 2):
+            l1 = cols[i]
+            l2 = cols[i + 1] if i + 1 < len(cols) else None
+            a = _column_bits(M[:, l1])
+            b = _column_bits(M[:, l2]) if l2 is not None else 0
+            products.append((1 << j, a, b, 1 << l1, 0 if l2 is None else 1 << l2))
+    return products
 
-    回傳 list of (f1, f2)：f1·f2 的和，模掉 bank 函數與 low 函數之後等於 residual。
+
+def decompose_blocks(matrices, ctx):
+    """每 block_size 個輸出一個 block，用 loader_blocks 的貪婪法找共用的乘積。"""
+    m = ctx["block_size"]
+    width = ctx["num_cols"] - 1
+    products = []
+    for start in range(0, len(matrices), m):
+        block = matrices[start:start + m]
+        rows = []
+        for bank in range(block[0].shape[0]):
+            row = 0
+            for o, M in enumerate(block):
+                row |= _column_bits(M[bank, :]) << (o * width)
+            rows.append(row)
+        found = loader_blocks.search_block(rows, len(block), width, seed=ctx["seed"] + start, tries=ctx["tries"])
+        for c, x, y, a, b in found:
+            products.append((c << start, a, b, x, y))
+    return products
+
+
+DECOMPOSERS = {"columns": decompose_columns, "blocks": decompose_blocks}
+
+
+def _column_bits(values):
+    """0/1 陣列 → int（第 i 位是 values[i]）。"""
+    out = 0
+    for i in np.nonzero(values)[0]:
+        out |= 1 << int(i)
+    return out
+
+
+def product_factors(a, b, x, y, ctx):
+    """乘積 c ⊗ (a x^T + b y^T) 的兩個因子函數 (f1, f2)；用不到時回傳 None。
+
+    a、b 是 bank 係數（第 i 位 = bank i+1），x、y 是 low 係數（第 i 位 = 欄 i+1）。
+    (A(a) + L(y)) · (A(b) + L(x)) 模掉 bank 與 low 函數後正好是 a⊗x + b⊗y。
     """
-    M = column_matrix(residual, ctx["bank"], ctx["low"], ctx["num_banks"], ctx["num_cols"])
-    cols = [l for l in range(1, ctx["num_cols"]) if M[:, l].any()]
-    pairs = []
-    for i in range(0, len(cols), 2):
-        l1 = cols[i]
-        A1 = ctx["bank_func"](M[:, l1])
-        if i + 1 < len(cols):
-            l2 = cols[i + 1]
-            A2 = ctx["bank_func"](M[:, l2])
-            pairs.append((A1 ^ ctx["delta"][l2], A2 ^ ctx["delta"][l1]))
-        else:
-            pairs.append((A1, ctx["delta"][l1]))
-    return pairs
+    terms = [(u, v) for u, v in ((a, x), (b, y)) if u and v]
+    if not terms:
+        return None
+    if len(terms) == 1:
+        u, v = terms[0]
+        return ctx["bank_func"](u), ctx["low_func"](v)
+    return ctx["bank_func"](a) ^ ctx["low_func"](y), ctx["bank_func"](b) ^ ctx["low_func"](x)
 
 
-DECOMPOSERS = {"columns": decompose_columns}
-
-
-def compile_loader(table, num_vectors, J, brot, low_bits=4, method="columns"):
+def compile_loader(table, num_vectors, J, brot, low_bits=4, method="blocks", block_size=6, tries=1, seed=0):
     """編一個 ANGLE_k。table 來自 loader_table.loader_tables。回傳 LoaderCircuit。"""
     sel_bits = (num_vectors - 1).bit_length()
     num_words = J * brot
@@ -114,25 +152,34 @@ def compile_loader(table, num_vectors, J, brot, low_bits=4, method="columns"):
     independent = Basis()
     basis_outputs = [o for o in outputs if independent.add(residual[o], 1 << o)]
     in_terms_of_basis = _express_in_basis(residual, basis_outputs, outputs)
+    set_of = {o: {j for j in basis_outputs if (in_terms_of_basis[o] >> j) & 1} for o in outputs}
 
     bank, low = address_split(num_vectors, low_bits)
     num_banks, num_cols = int(bank.max()) + 1, 1 << low_bits
+    bank_ind = [from_bools(bank == b) for b in range(num_banks)]
+    low_ind = [from_bools(low == l) for l in range(num_cols)]
     ctx = {
-        "bank": bank,
-        "low": low,
-        "num_banks": num_banks,
         "num_cols": num_cols,
-        "bank_func": lambda column: from_bools(column[bank].astype(bool)),
-        "delta": [from_bools(low == l) for l in range(num_cols)],
+        "block_size": block_size,
+        "tries": tries,
+        "seed": seed,
+        # 係數 int 的第 i 位對應 bank i+1 / 欄 i+1（bank 0、欄 0 已被模掉）
+        "bank_func": lambda bits_: _sum_of(bank_ind, bits_),
+        "low_func": lambda bits_: _sum_of(low_ind, bits_),
     }
-    decompose = DECOMPOSERS[method]
+    matrices = [column_matrix(residual[j], bank, low, num_banks, num_cols)[1:, 1:] for j in basis_outputs]
     acc = {o: 0 for o in outputs}
-    for j in basis_outputs:
-        targets = [o for o in outputs if (in_terms_of_basis[o] >> j) & 1]
-        for f1, f2 in decompose(residual[j], ctx):
-            circuit.product(f1, f2, [words[o] for o in targets])
-            for o in targets:
-                acc[o] ^= f1 & f2
+    for mask, a, b, x, y in DECOMPOSERS[method](matrices, ctx):
+        factors = product_factors(a, b, x, y, ctx)
+        if factors is None:
+            continue
+        # mask 是 basis 輸出的組合；輸出 o 收到的是 mask 與它的組合的交集的奇偶
+        chosen = {basis_outputs[i] for i in bits_of(mask)}
+        targets = [o for o in outputs if len(chosen & set_of[o]) % 2]
+        f1, f2 = factors
+        circuit.product(f1, f2, [words[o] for o in targets])
+        for o in targets:
+            acc[o] ^= f1 & f2
 
     # 4. 線性剩餘、反算、還原 kernel
     for o in outputs:
@@ -148,6 +195,14 @@ def compile_loader(table, num_vectors, J, brot, low_bits=4, method="columns"):
         "ancillas": circuit.max_live,
     }
     return circuit
+
+
+def _sum_of(indicators, bits_):
+    """bits_ 的每個位元 i，把 indicators[i+1] XOR 起來。"""
+    out = 0
+    for i in bits_of(bits_):
+        out ^= indicators[i + 1]
+    return out
 
 
 def _express_in_basis(residual, basis_outputs, outputs):
