@@ -23,6 +23,9 @@ Kaggle 競賽 [Google Verifiable Quantum Circuit Compilation](https://www.kaggle
 | `tools/invsqrt_toffoli_scan.py` | 找恆為 0／1 或等於 XOR 的多餘 Toffoli |
 | `tools/invsqrt_qubit_roles.py` | 在指定指令猜每個 qubit 存的是 x、k、m、s、r、y 的哪個 bit |
 | `tools/dfthcsos/` | dfthcsos 提交的 pipeline（`build.py` 一條指令產生提交）與成本計算機 `costs.py`，見該資料夾的 README |
+| `tools/invsqrt_plan1_model.py` | invsqrt 新架構（短開根號 + 多項式）的位元精確定點模型：全部 x 的誤差／tol、min_margin，搜尋最小位寬 |
+| `tools/invsqrt_block_bench.py` | kickmix 區塊實測：加減（依 ancilla 數）、非回復除法一輪、開根號、截斷平方／乘法、雙射步 |
+| `tools/invsqrt_plan_cost.py` | 把定點模型與區塊實測組成 Q、Toffoli、rotation、cost，並和 19ac00a3 的階段成本校準 |
 | `out/` | 產生的電路與驗證結果（不進 git） |
 | `results/` | 實驗輸出與舊資料（不進 git） |
 | `~/.datasets/google-vqcc/data/` | 比賽資料：官方驗證程式、範例提交、題目 PDF |
