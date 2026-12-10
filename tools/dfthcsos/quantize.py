@@ -35,6 +35,7 @@ from scipy.optimize import minimize
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import feasibility  # noqa: E402
+import fit  # noqa: E402
 import inputs  # noqa: E402
 import model  # noqa: E402
 import qat  # noqa: E402
@@ -50,21 +51,18 @@ class Lattice:
     2926 維、非對角乘 sqrt2，T 也是 2926 x 2926，矩陣乘法省一半以上）。
 
     候選比 WordSearch 多：多種步長、振幅最大的 k 個角度兩兩 ±1（向量層級的格點移動）。
-    words 是全部位址（前 N 列是一體）。
+    words 只有二體位址 (R*B, n-1)；Ts 是 T 在對稱座標的矩陣，TT = ||T||_F^2。
     """
 
-    def __init__(self, ref, words, tree, brot, R, B, w, steps=(1,), pairs=0, top=3):
+    def __init__(self, Ts, TT, words, tree, brot, R, B, w, steps=(1,), pairs=0, top=3):
         self.tree, self.brot, self.R, self.B = tree, brot, R, B
         self.steps, self.pairs, self.top = tuple(steps), pairs, top
         self.words = words.copy()
-        self.U = inputs.decode_vectors(words, tree, brot)[N:]
-        T = wordsearch.target_matrix(ref)
-        self.TT = float(np.sum(T * T))
-        self.iu = np.triu_indices(N)
+        self.U = inputs.decode_vectors(words, tree, brot)
+        n = self.U.shape[1]
+        self.iu = np.triu_indices(n)
         self.wgt = np.where(self.iu[0] == self.iu[1], 1.0, np.sqrt(2.0))
-        idx = self.iu[0] * N + self.iu[1]
-        self.Ts = T[np.ix_(idx, idx)] * self.wgt[:, None] * self.wgt[None, :]
-        del T
+        self.Ts, self.TT = Ts, TT
         self.P = self.sym(self.U)
         self.TP = self.Ts @ self.P.T  # (2926, RB)，第 j 行是 T P_j
         self.M = (self.U @ self.U.T) ** 2
@@ -92,7 +90,7 @@ class Lattice:
         return float(np.sum(self.M * self.KMK) - 2 * linear + self.TT)
 
     def candidates(self, a):
-        base = self.words[N + a]
+        base = self.words[a]
         n = base.size
         rows = []
         for step in self.steps:
@@ -151,7 +149,7 @@ class Lattice:
         return float(exact[k])
 
     def _apply(self, a, word_row, u, d, X, TdP):
-        self.words[N + a] = word_row
+        self.words[a] = word_row
         self.U[a] = u
         self.P[a] = self.sym(u[None, :])[0]
         self.TP[:, a] += TdP
@@ -172,6 +170,16 @@ class Lattice:
             accepted += 1
             total += delta
         return accepted, total
+
+
+def sym_target(ref):
+    """T（同 wordsearch.target_matrix）在對稱座標的矩陣 (2926, 2926) 與 ||T||_F^2。"""
+    T = wordsearch.target_matrix(ref)
+    TT = float(np.sum(T * T))
+    iu = np.triu_indices(N)
+    wgt = np.where(iu[0] == iu[1], 1.0, np.sqrt(2.0))
+    idx = iu[0] * N + iu[1]
+    return T[np.ix_(idx, idx)] * wgt[:, None] * wgt[None, :], TT
 
 
 def problem(ref, words, tree, brot, R, B):
@@ -195,7 +203,7 @@ def cd_sweeps(ref, tree, words, w, h, R, B, brot, sweeps, steps, pairs, reps, fi
     """從格點上的 (words, w) 做 sweeps 輪座標下降，每輪重擬 w。回傳 (words, w, history)。"""
     e2, w = feasibility.error2_floor(problem(ref, words, tree, brot, R, B), w, fit_iters)
     log(f"cd：起點（重擬 w）error_2 = {e2:.6f}")
-    lat = Lattice(ref, words, tree, brot, R, B, w, steps, pairs)
+    lat = Lattice(*sym_target(ref), words[N:], tree, brot, R, B, w, steps, pairs)
     rng = np.random.default_rng(seed)
     history = [{"sweep": 0, "e2": e2}]
     t0 = time.time()
@@ -204,16 +212,17 @@ def cd_sweeps(ref, tree, words, w, h, R, B, brot, sweeps, steps, pairs, reps, fi
         for a in rng.permutation(R * B):
             accepted += lat.visit(int(a), reps)[0]
         searched = float(np.sqrt(lat.error2sq()))
-        e2, w = feasibility.error2_floor(problem(ref, lat.words, tree, brot, R, B), lat.w, fit_iters)
+        words = np.concatenate([words[:N], lat.words])
+        e2, w = feasibility.error2_floor(problem(ref, words, tree, brot, R, B), lat.w, fit_iters)
         lat.set_weights(w)
         log(f"   第 {k} 輪：收下 {accepted} 個改動，搜尋後 {searched:.6f}，重擬 w 後 {e2:.6f}（{time.time() - t0:.0f} 秒）")
         history.append({"sweep": k, "accepted": accepted, "e2_search": searched, "e2": e2,
                         "seconds": round(time.time() - t0)})
         if out:
-            np.savez(out, theta=lat.words[N:].astype(float), w=w, h=h, brot=brot)
+            np.savez(out, theta=lat.words.astype(float), w=w, h=h, brot=brot)
         if accepted == 0:
             break
-    return lat.words, w, history
+    return words, w, history
 
 
 def freeze(tr, theta, w, fracs, order, iters, pfloor, frozen=None):
@@ -309,10 +318,29 @@ def lns(ref, tree, tr, words, w, h, R, B, brot, rounds, vec_count, iters, fracs,
     return words, w, history
 
 
+def refit(ref, tree, words, w, h, R, B, brot, margin=1e-6, rounds=8, iters=400):
+    """格點解的完整 refit（同 feasibility.study）：三道門檻都留 margin，回傳官方指標與餘量。"""
+    pb = problem(ref, words, tree, brot, R, B)
+    floor, w_floor = feasibility.error2_floor(pb, w, 3000)
+    log(f"refit：error_2 谷底 = {floor:.6f}")
+    if model.evaluate(pb, w, h, with_grad=False)["error_2"] > fit.ERROR_LIMIT:
+        w = w_floor
+    targets = fit.Targets(margin)
+    w, h = fit.refine(pb, w, h, targets, rounds=rounds, iters=iters, log=lambda text: None)
+    w, h = fit.land(pb, w, h, targets, log=lambda text: None)
+    metrics = inputs.official_metrics(ref, words, tree, brot, w, h)
+    margins = {k: float(v) for k, v in targets.margins(metrics).items()}
+    result = {"e2_floor": floor, "lambda_eff": float(metrics["lambda_eff"]), "margins": margins,
+              "feasible": bool(min(margins.values()) >= margin / 2)}
+    log(f"   官方指標：{json.dumps(result)}")
+    return w, h, result
+
+
 def main():
     parser = argparse.ArgumentParser(description="dfthcsos 量化方法（#45）")
-    parser.add_argument("mode", choices=["cd", "freeze", "lns"], help="cd：從 --start 四捨五入後直接座標下降；"
-                        "freeze：從 --start 的連續解逐步凍結，再座標下降；lns：從 --start 的格點解做大鄰域搜尋")
+    parser.add_argument("mode", choices=["cd", "freeze", "lns", "refit"],
+                        help="cd：從 --start 四捨五入後直接座標下降；freeze：從 --start 的連續解逐步凍結，"
+                        "再座標下降；lns：從 --start 的格點解做大鄰域搜尋；refit：--start 的格點解完整 refit")
     parser.add_argument("--R", type=int, default=9)
     parser.add_argument("--B", type=int, default=127)
     parser.add_argument("--C", type=int, default=45)
@@ -327,6 +355,7 @@ def main():
     parser.add_argument("--fracs", default="0.5,0.7,0.85,0.93,0.97,0.99,1.0", help="freeze：各階段凍結的比例")
     parser.add_argument("--order", choices=["cheap", "sensitive"], default="cheap", help="freeze：凍結順序")
     parser.add_argument("--iters", type=int, default=300, help="freeze：每階段的 L-BFGS-B 步數")
+    parser.add_argument("--warm", type=int, default=0, help="freeze：凍結前先擬 w，再讓全部角度連續跑幾步")
     parser.add_argument("--pfloor", type=float, default=0.05, help="freeze：振幅的下限（前置調整）")
     parser.add_argument("--rounds", type=int, default=10, help="lns：輪數")
     parser.add_argument("--vectors", type=int, default=60, help="lns：每輪放回連續的向量數")
@@ -343,7 +372,14 @@ def main():
     if args.mode == "freeze":
         tr = retrain.Trainer(R, B, C, brot, args.start)
         log(f"freeze ({R},{B},{C},{brot})，順序 {args.order}：起點連續 error_2 = {tr.error2():.6f}")
-        theta, w, hist = freeze(tr, tr.theta, tr.w, [float(x) for x in args.fracs.split(",")], args.order,
+        theta, w = tr.theta, tr.w
+        if args.warm > 0:
+            # 暖身：先只擬 w（改過形狀的公開分解 w 還沒擬過），再讓全部角度連續跑 warm 步
+            w, e2 = tr.fit_w(theta, iters=1000)
+            log(f"   暖身：只擬 w 後 {e2:.6f}")
+            theta, w, e2 = optimize_free(tr, theta, w, np.ones(theta.shape, bool), args.warm, args.pfloor)
+            log(f"   暖身：連續 {args.warm} 步後 {e2:.6f}")
+        theta, w, hist = freeze(tr, theta, w, [float(x) for x in args.fracs.split(",")], args.order,
                                 args.iters, args.pfloor)
         words = np.concatenate([tr.words1, np.mod(theta, 1 << brot).astype(np.int64)])
         h = tr.h
@@ -351,6 +387,15 @@ def main():
         result.update({"order": args.order, "freeze": hist})
     else:
         words, w, h = load_start(ref, base, R, B, C, brot, args.start)
+    if args.mode == "refit":
+        w, h, res = refit(ref, tree, words, w, h, R, B, brot)
+        if args.out:
+            np.savez(args.out, theta=words[N:].astype(float), w=w, h=h, brot=brot)
+        result.update(res)
+        if args.json:
+            with args.json.open("a") as f:
+                f.write(json.dumps(result) + "\n")
+        return
     if args.mode == "lns":
         tr = retrain.Trainer(R, B, C, brot, None)
         words, w, hist = lns(ref, tree, tr, words, w, h, R, B, brot, args.rounds, args.vectors, args.iters,
