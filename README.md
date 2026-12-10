@@ -35,6 +35,7 @@ Kaggle 競賽 [Google Verifiable Quantum Circuit Compilation](https://www.kaggle
 | `tools/invsqrt_block_bench.py` | kickmix 區塊實測：加減（依 ancilla 數）、非回復除法一輪、開根號、截斷平方／乘法、雙射步 |
 | `tools/invsqrt_plan_cost.py` | 把定點模型與區塊實測組成 Q、Toffoli、rotation、cost，並和 19ac00a3 的階段成本校準 |
 | `tools/invsqrt_familyc_model.py` | invsqrt family C（19ac00a3）的位元精確模型：除數寬度 w 的位寬、誤差、ΔC、峰值 qubit 估計；`probe` 對全部 x 讀暫存器、和 e、u、y 比對 |
+| `tools/invsqrt_overflow_q.py` | invsqrt 相位誤差的溢位項 q（#48）：在全部 x 上驗證 `Vc − V* = q·2^k + (r_cur − r*)`、找載入 bit 的來源線、q 要看幾條線（條件熵）、假設 q 免費時 LP 重擬的 rotation 成本上限 |
 | `out/` | 產生的電路與驗證結果（不進 git） |
 | `results/` | 實驗輸出與舊資料（不進 git） |
 | `~/.datasets/google-vqcc/data/` | 比賽資料：官方驗證程式、範例提交、題目 PDF |
