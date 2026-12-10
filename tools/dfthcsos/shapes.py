@@ -13,6 +13,13 @@ loader 的 Toffoli 沒有電路就不知道，這裡只能「估計」，從目�
 break-even lambda_eff：cost 和目前一樣時的 lambda_eff = 46.8625 * T0 Q0 / (T Q)。
 分解只要 refit 到低於它，就比目前便宜。
 
+lambda_eff 幾乎不會隨形狀改變（推導見 model.py）：
+  lambda_eff^2 = E_gap * (2 * pos - const)，const = E_upper - ecore + eta * beta_1 = -559.1325
+const 只由官方固定的位移 S、beta_1 決定，和提交無關；pos >= 0、E_gap > 3.914898，所以
+任何形狀、任何分解都有 lambda_eff > sqrt(3.914898 * 559.1325) = 46.7862（LAMBDA_LOWER_BOUND）。
+目前 46.8625 只比它高 0.17%。所以「同樣的 lambda_eff」幾乎一定成立，
+形狀能不能用只看 error_1、error_2 過不過得了門檻（feasibility.py）。
+
 用法：
     .venv/bin/python tools/dfthcsos/shapes.py               # 單一參數的效果 + 便宜 >= 3% 的形狀
     .venv/bin/python tools/dfthcsos/shapes.py --min-saving 0.05 --top 40
@@ -33,6 +40,7 @@ BASE_LOADER = 3220  # 一趟的 Toffoli（15 個電路合計）
 BASE_LAMBDA = 46.8625285690
 BASE_T, BASE_Q = 12862, 405
 BASE_COST = 244_112_066.19
+LAMBDA_LOWER_BOUND = 46.78617959  # sqrt(3.914898 * 559.1324731)，見檔頭
 QUBIT_CAP = 128  # 官方：每個 ANGLE 電路最多 128 qubit
 N = costs.N_ORBITALS
 NUM_ANGLES = N - 1  # 每個位址 75 個 word
@@ -94,6 +102,17 @@ def fmt(row):
             f"break-even lambda_eff {w['break_even']:.3f}")
 
 
+def loader_break_even(R, B, C, brot, J, saving=0.0):
+    """形狀與 lambda_eff 不變時，loader 一趟最多能用幾個 Toffoli，cost 才會比目前低 saving。
+
+    Q 不看 loader 的 Toffoli，所以 T 的上限 = (1 - saving) * T0 Q0 / Q，loader = (T - heuristic) / 2。
+    """
+    c = costs.total_costs(R, B, C, brot, J, 0, loader_qubits(R, B, brot, J))
+    T_max = (1 - saving) * BASE_T * BASE_Q / c["Q"]
+    per_pass = (T_max - c["toffoli"]) / 2
+    return {"Q": c["Q"], "per_pass": per_pass, "per_circuit": per_pass / math.ceil(NUM_ANGLES / J)}
+
+
 def main():
     parser = argparse.ArgumentParser(description="dfthcsos 形狀掃描（#9）")
     parser.add_argument("--min-saving", type=float, default=0.03, help="只列出保守估計省 >= 這個比例的形狀")
@@ -106,6 +125,15 @@ def main():
     for key, values in singles:
         for v in values:
             print(fmt(evaluate(**{**BASE, key: v})))
+
+    print("\n== 只換 J（分解與 word 都不變，只要 #11 重編 loader）：loader 一趟要壓到多少 Toffoli ==")
+    print(f"目前 J=5：15 個電路共 {BASE_LOADER}，平均每個 {BASE_LOADER / 15:.1f}")
+    for J in range(2, 11):
+        even = loader_break_even(9, 127, 45, 7, J)
+        save3 = loader_break_even(9, 127, 45, 7, J, saving=0.03)
+        print(f"J={J:2d}  K={math.ceil(NUM_ANGLES / J):2d}  Q={even['Q']}  打平：一趟 <= {even['per_pass']:6.0f}"
+              f"（每個電路 {even['per_circuit']:5.1f}）  省 3%：一趟 <= {save3['per_pass']:6.0f}"
+              f"（每個電路 {save3['per_circuit']:5.1f}）")
 
     print(f"\n== B 的階梯（9,B,45,7）：內層 QROAM 的 ceil((B+1)/16) 在 B = 111、95、79 換階 ==")
     for B in range(90, 128):
