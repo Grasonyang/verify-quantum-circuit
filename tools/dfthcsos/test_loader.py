@@ -13,7 +13,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gf2  # noqa: E402
+import loader_bigblock  # noqa: E402
+import loader_blocks  # noqa: E402
 import loader_compile  # noqa: E402
+import loader_reuse  # noqa: E402
 import loader_table  # noqa: E402
 
 
@@ -59,6 +62,56 @@ class TestTables(unittest.TestCase):
         words = np.array([[0, 5, 9]])
         tree = np.array([[0, 1], [1, 2], [0, 3]])  # word 0 是 0：orbital 1 振幅為 0，word 1 是 dead
         self.assertEqual(loader_table.dead_words(words, tree).tolist(), [[False, True, False]])
+
+
+def rows_of(products, num_rows, width):
+    """(c, x, y, a, b) 的乘積加總回每個 bank 的那一列（block 空間的 int）。"""
+    rows = [0] * num_rows
+    for c, x, y, a, b in products:
+        for r in range(num_rows):
+            if (a >> r) & 1:
+                rows[r] ^= loader_blocks.kron(c, x, width)
+            if (b >> r) & 1:
+                rows[r] ^= loader_blocks.kron(c, y, width)
+    return rows
+
+
+class TestReuse(unittest.TestCase):
+    def test_absorb_lowers_rank_and_matches_products(self):
+        rng = random.Random(7)
+        # bank 列數少於 block 的欄數（實際是 76 < 90），列空間的維度 = 列數，每個 z 降一維
+        width, num_rows, m = 7, 12, 3
+        products = [[1, rng.getrandbits(num_rows), rng.getrandbits(num_rows),
+                     rng.getrandbits(width) | 1, rng.getrandbits(width) | 1] for _ in range(40)]
+        slots = [[rng.getrandbits(width) for _ in range(num_rows)] for _ in range(m)]
+        original = [list(s) for s in slots]
+        members = [5, 6, 7]
+        k = loader_reuse.absorb_earlier(slots, members, products, width, set(), rng)
+        self.assertGreater(k, 0)
+        for o in range(m):
+            expect = list(original[o])
+            for p in products:
+                if (p[0] >> members[o]) & 1:
+                    for r in range(num_rows):
+                        expect[r] ^= loader_reuse._product_row(p, r)
+            self.assertEqual(slots[o], expect)
+
+        def rank(cols):
+            basis = gf2.Basis()
+            for r in range(num_rows):
+                basis.add(sum(cols[o][r] << (o * width) for o in range(m)), 0)
+            return len(basis)
+
+        self.assertEqual(rank(slots), rank(original) - k)
+
+
+class TestBigBlock(unittest.TestCase):
+    def test_reconstructs_rows(self):
+        rng = random.Random(8)
+        width, m, num_rows = 7, 6, 30
+        rows = [rng.getrandbits(m * width) for _ in range(num_rows)]
+        found = loader_bigblock.search_big_block(rows, m, width, seed=1)
+        self.assertEqual(rows_of(found, num_rows, width), rows)
 
 
 class TestCompile(unittest.TestCase):
