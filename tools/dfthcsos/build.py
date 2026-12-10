@@ -8,9 +8,9 @@
   2. 讀 Givens 樹（預設 loader 資料夾裡 submission.npz 的 tree_edges 那一項），檢查格式。
      word 是在這棵樹上定義的，換樹就要換 loader，所以樹跟著 loader 走。
   3. 讀官方 FCIDUMP 與固定位移，把 word 解成向量。
-  4. 擬合權重 (w, w_B)：
-       --init public （預設）：從 loader 資料夾裡公開表格的 W、H2_I 出發，用我們的 refit 重新擬合。
-       --init scratch：完全不用公開權重，從亂數起點先擬合 error_2，再做同樣的 refit。
+  4. 擬合權重 (w, w_B)：從公開表格的 W、H2_I 出發（預設 <loaders>/submission.npz，
+     可用 --weights 換），用我們自己的 refit（fit.py）重新擬合。
+     完全不用公開權重、從亂數開始的試驗到不了公開水準，見 README。
   5. 用官方的 evaluate_dfthc_angle_words 再算一次指標，確認三道門檻都留了 margin。
   6. 寫出 submission.npz（U、W、H2_I、H1_I、Hsym_lower、tree_edges，外加 angle_words），
      複製 loader 電路。指標、餘量、T、Q、預估 cost 寫到資料夾旁邊的 <out>.report.json
@@ -42,21 +42,13 @@ def log(text):
     print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True)
 
 
-def initial_weights(args, pb, R, B, C):
-    """起點：公開表格的權重，或亂數 + error_2 擬合。"""
-    if args.init == "public":
-        with np.load(args.weights or (args.loaders / "submission.npz"), allow_pickle=False) as data:
-            w_npz, H2_I = np.array(data["W"]), np.array(data["H2_I"])
-        if w_npz.shape != (R, B, C):
-            raise ValueError(f"起點權重的形狀 {w_npz.shape} 不是 {(R, B, C)}")
-        return model.from_native(w_npz, H2_I)
-    rng = np.random.default_rng(args.seed)
-    w0 = rng.uniform(0, 0.03, (R, B, C)) * (rng.uniform(size=(R, B, C)) < 0.5)
-    log(f"亂數起點（seed {args.seed}），先只擬合 error_2 {args.e2_iters} 步")
-    w = fit.fit_error2(pb, w0, iters=args.e2_iters, log=log)
-    # h 的起點：讓 sum t^2 約等於 E_gap 需要的量（E_gap = const + 2 neg + sum t^2 / 2）
-    h = np.full((R, C), 0.5)
-    return w, h
+def initial_weights(path, R, B, C):
+    """refit 的起點：npz 裡的 W、H2_I，換成 (w >= 0, h >= 0)。"""
+    with np.load(path, allow_pickle=False) as data:
+        w_npz, H2_I = np.array(data["W"]), np.array(data["H2_I"])
+    if w_npz.shape != (R, B, C):
+        raise ValueError(f"起點權重的形狀 {w_npz.shape} 不是 {(R, B, C)}")
+    return model.from_native(w_npz, H2_I)
 
 
 def main():
@@ -65,10 +57,7 @@ def main():
     parser.add_argument("--tree", type=Path, help="Givens 樹（.npy，或含 tree_edges 的 .npz）；預設 <loaders>/submission.npz")
     parser.add_argument("--out", type=Path, required=True, help="輸出的提交資料夾")
     parser.add_argument("--shape", type=int, nargs=3, default=[9, 127, 45], metavar=("R", "B", "C"))
-    parser.add_argument("--init", choices=["public", "scratch"], default="public")
-    parser.add_argument("--weights", type=Path, help="--init public 的起點 npz（預設 <loaders>/submission.npz）")
-    parser.add_argument("--seed", type=int, default=0, help="--init scratch 的亂數種子")
-    parser.add_argument("--e2-iters", type=int, default=40000, help="--init scratch 的 error_2 擬合步數")
+    parser.add_argument("--weights", type=Path, help="refit 起點的 npz（W、H2_I）；預設 <loaders>/submission.npz")
     parser.add_argument("--margin", type=float, default=2e-9, help="三道門檻各留的餘量（Ha）")
     parser.add_argument("--rounds", type=int, default=8, help="augmented Lagrangian 的輪數")
     parser.add_argument("--iters", type=int, default=400, help="每輪 L-BFGS-B 的步數")
@@ -93,14 +82,18 @@ def main():
     pb = model.Problem(vectors, R, B, ref["oei"], ref["tei"], ref["S"], ref["beta_1"],
                        ref["electrons"], ref["ecore"])
 
-    log(f"4. 擬合權重（起點：{args.init}）")
-    w, h = initial_weights(args, pb, R, B, C)
+    weights_file = args.weights or (args.loaders / "submission.npz")
+    log(f"4. 擬合權重，起點：{weights_file}")
+    targets = fit.Targets(args.margin)
+    w, h = initial_weights(weights_file, R, B, C)
     start = model.evaluate(pb, w, h, with_grad=False)
     log(f"   起點：lambda_eff = {start['lambda_eff']:.9f}  error_1 = {start['error_1']:.9f}  "
         f"error_2 = {start['error_2']:.9f}  E_gap = {start['E_gap']:.9f}")
-    targets = fit.Targets(args.margin)
     w, h = fit.refine(pb, w, h, targets, rounds=args.rounds, iters=args.iters, log=log)
-    w, h = fit.land(pb, w, h, targets, log=log)
+    try:
+        w, h = fit.land(pb, w, h, targets, log=log)
+    except RuntimeError as err:
+        raise SystemExit(f"找不到同時滿足三道門檻的權重（{err}），不寫出提交")
 
     log("5. 官方函式再算一次指標")
     metrics = inputs.official_metrics(ref, loaders["words"], tree, brot, w, h)
@@ -129,7 +122,7 @@ def main():
     )
     c = costs.total_costs(R, B, C, brot, J, loaders["loader_toffoli"], loaders["loader_qubits"])
     report = {
-        "init": args.init,
+        "start_weights": str(weights_file),
         "shape": [R, B, C],
         "brot": brot,
         "J": J,
