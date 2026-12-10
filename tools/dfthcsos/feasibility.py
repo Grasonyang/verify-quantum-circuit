@@ -4,8 +4,10 @@
 改 C 不動 word，原本的 loader 直接能用。
 
 改形狀的方法（都從公開分解 (9, 127, 45, 7) 出發）：
-  - C：每個 r 留下最重要的 C 欄（重要度 = 該欄二體矩陣 X_rc = sum_b w_rbc u_b u_b^T 的 ||X||_F^2）。
-  - B：每個 r 留下最重要的 B 個向量（重要度 = sum_c w_rbc^2 * ||t_rc||... 見 drop_vectors）。
+  - C 變小：每個 r 留下最重要的 C 欄（重要度 xnorm = 該欄二體矩陣 X_rc = sum_b w_rbc u_b u_b^T
+    的 ||X||_F^2，或 greedy = 單獨刪掉時 error_2^2 增加多少；C = 44 時兩者選到同樣的欄）。
+  - C 變大：把最重的欄拆成兩欄（指標不變），再讓 refit 去用多出來的自由度。
+  - B：每個 r 留下最重要的 B 個向量（重要度 = sum_c (w_rbc * t_rc)^2）。
   - R：刪掉最不重要的整個 r 區塊。
   - brot：把 7 位元的 word 重新量化成較少位元（四捨五入）。
 之後兩步：
@@ -66,12 +68,44 @@ def column_importance(U, w):
     return out
 
 
-def drop_columns(U, w, h, C_new):
-    """每個 r 留下 ||X_rc||^2 最大的 C_new 欄。"""
-    imp = column_importance(U, w)
+def greedy_importance(pb, w):
+    """每欄 (r, c) 單獨刪掉（其他不動）時 error_2^2 增加多少。"""
+    base = model.error2(pb, w)[0]
+    out = np.empty(w.shape[::2])
+    for r in range(w.shape[0]):
+        for c in range(w.shape[2]):
+            trial = w.copy()
+            trial[r, :, c] = 0
+            out[r, c] = model.error2(pb, trial)[0] - base
+    return out
+
+
+def drop_columns(imp, w, h, C_new):
+    """每個 r 留下重要度最大的 C_new 欄。"""
     keep = np.sort(np.argsort(-imp, axis=1)[:, :C_new], axis=1)
     rows = np.arange(w.shape[0])[:, None]
     return np.stack([w[r][:, keep[r]] for r in range(w.shape[0])]), h[rows, keep]
+
+
+def split_columns(U, w, h, C_new, seed=0):
+    """加欄：把每個 r 最重的欄拆成兩欄、各乘 1/sqrt(2)。
+
+    X⊗X = 2 (X/sqrt2)⊗(X/sqrt2)，t 與 z 也不變，所以拆完指標完全一樣；
+    再加一點擾動打破對稱，否則兩欄的梯度永遠相同。
+    """
+    rng = np.random.default_rng(seed)
+    for _ in range(C_new - w.shape[2]):
+        imp = column_importance(U, w)
+        heavy = np.argmax(imp, axis=1)
+        rows = np.arange(w.shape[0])
+        new_w = w[rows, :, heavy] / np.sqrt(2)  # (R, B)
+        new_h = h[rows, heavy] / np.sqrt(2)
+        w[rows, :, heavy] = new_w
+        h[rows, heavy] = new_h
+        noise = 1 + 0.01 * rng.standard_normal(new_w.shape)
+        w = np.concatenate([w, (new_w * noise)[:, :, None]], axis=2)
+        h = np.concatenate([h, new_h[:, None]], axis=1)
+    return w, h
 
 
 def drop_vectors(U, words_2b, w, h, B_new):
@@ -114,8 +148,11 @@ def error2_floor(pb, w, iters=3000):
     return float(np.sqrt(max(res.fun, 0))), res.x.reshape(shape)
 
 
-def build_variant(ref, base, R, B, C, brot):
-    """從公開分解改出 (R, B, C, brot)，回傳 (words, U(二體), w, h)。"""
+def build_variant(ref, base, R, B, C, brot, drop_rule="xnorm"):
+    """從公開分解改出 (R, B, C, brot)，回傳 (words, w, h)。
+
+    drop_rule（刪欄的重要度）：xnorm = ||X_rc||^2；greedy = 單獨刪掉時 error_2^2 增加多少。
+    """
     words, tree, w, h = base
     R0, B0, C0 = w.shape
     brot0 = 7
@@ -123,7 +160,16 @@ def build_variant(ref, base, R, B, C, brot):
     U = vectors[N:].reshape(R0, B0, N)
     words_2b = words[N:].reshape(R0, B0, -1)
     if C < C0:
-        w, h = drop_columns(U, w, h, C)
+        if drop_rule == "greedy":
+            pb = model.Problem(vectors, R0, B0, ref["oei"], ref["tei"], ref["S"], ref["beta_1"],
+                               ref["electrons"], ref["ecore"])
+            imp = greedy_importance(pb, w)
+            del pb
+        else:
+            imp = column_importance(U, w)
+        w, h = drop_columns(imp, w, h, C)
+    elif C > C0:
+        w, h = split_columns(U, w.copy(), h.copy(), C)
     if R < R0:
         U, words_2b, w, h = drop_blocks(U, words_2b, w, h, R)
     if B < B0:
@@ -134,14 +180,15 @@ def build_variant(ref, base, R, B, C, brot):
     return words_new, w, h
 
 
-def study(R, B, C, brot, J=5, margin=1e-6, rounds=8, iters=400, floor_iters=3000, loader_toffoli=None):
+def study(R, B, C, brot, J=5, margin=1e-6, rounds=8, iters=400, floor_iters=3000, loader_toffoli=None,
+          drop_rule="xnorm"):
     """一個形狀的可行性：回傳 dict（可行與否、谷底、lambda_eff、餘量、T、Q、估計 cost）。"""
     import shapes
 
     t0 = time.time()
     ref = inputs.read_reference()
     base = load_base()
-    words, w, h = build_variant(ref, base, R, B, C, brot)
+    words, w, h = build_variant(ref, base, R, B, C, brot, drop_rule)
     tree = base[1]
     vectors = inputs.decode_vectors(words, tree, brot)
     pb = model.Problem(vectors, R, B, ref["oei"], ref["tei"], ref["S"], ref["beta_1"],
@@ -149,12 +196,15 @@ def study(R, B, C, brot, J=5, margin=1e-6, rounds=8, iters=400, floor_iters=3000
     start = model.evaluate(pb, w, h, with_grad=False)
     log(f"({R},{B},{C},{brot}) 起點：lambda_eff = {start['lambda_eff']:.6f}  error_1 = {start['error_1']:.6f}  "
         f"error_2 = {start['error_2']:.6f}  E_gap = {start['E_gap']:.6f}")
-    floor, _ = error2_floor(pb, w, floor_iters)
+    floor, w_floor = error2_floor(pb, w, floor_iters)
     log(f"   error_2 谷底 = {floor:.6f}")
+    if start["error_2"] > fit.ERROR_LIMIT:
+        w = w_floor  # 起點 error_2 超標時，從谷底的 w 開始 refit
     if loader_toffoli is None:
         loader_toffoli = shapes.loader_estimate(R, B, brot, J)["sqrt"]
     c = costs.total_costs(R, B, C, brot, J, loader_toffoli, shapes.loader_qubits(R, B, brot, J))
-    result = {"shape": [R, B, C, brot], "J": J, "e2_floor": floor, "T": c["T"], "Q": c["Q"],
+    result = {"shape": [R, B, C, brot], "J": J, "drop_rule": drop_rule, "floor_iters": floor_iters,
+              "e2_start": start["error_2"], "e2_floor": floor, "T": c["T"], "Q": c["Q"],
               "loader_toffoli": loader_toffoli, "feasible": False}
     if floor < fit.ERROR_LIMIT - margin:
         targets = fit.Targets(margin)
@@ -186,9 +236,12 @@ def main():
     parser.add_argument("--J", type=int, default=5)
     parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--iters", type=int, default=400)
+    parser.add_argument("--drop-rule", choices=["xnorm", "greedy"], default="xnorm")
+    parser.add_argument("--floor-iters", type=int, default=3000)
     parser.add_argument("--json", type=Path, help="結果附加到這個 JSON lines 檔")
     args = parser.parse_args()
-    result = study(args.R, args.B, args.C, args.brot, args.J, rounds=args.rounds, iters=args.iters)
+    result = study(args.R, args.B, args.C, args.brot, args.J, rounds=args.rounds, iters=args.iters,
+                   floor_iters=args.floor_iters, drop_rule=args.drop_rule)
     if args.json:
         with args.json.open("a") as f:
             f.write(json.dumps(result) + "\n")
