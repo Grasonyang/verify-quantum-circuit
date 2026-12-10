@@ -155,9 +155,11 @@ def refine(pb, w, h, targets, rounds=12, iters=1500, rho=1e4, log=print):
     return unpack(x, shape)
 
 
-def land(pb, w, h, targets, steps=30, log=print):
-    """牛頓投影：沿限制的梯度移動，讓違反或貼近的限制剛好等於目標（c_i = 0）。
+def land(pb, w, h, targets, steps=30, near=1e-4, aim=-1e-9, log=print):
+    """牛頓投影：把貼近目標的限制（c_i > -near）都移到 c_i = aim（略小於 0）。
 
+    已經滿足但還有一點空隙的限制也一起移過去：在最佳點上乘子為正，
+    把空隙用掉會讓 lambda_eff 再小一點。
     只動目前不在下界 0 上的座標，避免把 w 或 h 推成負的。
     """
     shape = w.shape
@@ -165,15 +167,15 @@ def land(pb, w, h, targets, steps=30, log=print):
     for step in range(steps):
         m = model.evaluate(pb, *unpack(x, shape))
         c = targets.constraints(m)
-        if np.all(c <= 0):
+        active = [i for i in range(3) if c[i] > -near]
+        log(f"  投影第 {step + 1} 步：c = {np.array2string(c, precision=3)}")
+        if np.all(c <= 0) and all(abs(c[i] - aim) < 1e-10 for i in active):
             return unpack(x, shape)
-        # 處理會違反、或已經貼在目標附近的限制
-        active = [i for i in range(3) if c[i] > -1e-5]
         free = x > 0
         J = np.array([g * free for g in targets.constraint_grads(m)])[active]
-        # 走到 c = -tiny，多留一點點避免浮點誤差
-        want = c[active] + 1e-9
-        delta = J.T @ np.linalg.solve(J @ J.T, want)
+        delta = J.T @ np.linalg.solve(J @ J.T, c[active] - aim)
         x = np.maximum(x - delta, 0)
-        log(f"  投影第 {step + 1} 步：c = {np.array2string(c, precision=3)}")
+    m = model.evaluate(pb, *unpack(x, shape))
+    if np.all(targets.constraints(m) <= 0):
+        return unpack(x, shape)
     raise RuntimeError("land 沒有在限定步數內讓三個限制都滿足")
