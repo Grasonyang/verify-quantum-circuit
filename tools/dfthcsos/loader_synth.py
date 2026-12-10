@@ -20,6 +20,7 @@ import numpy as np
 
 from gf2 import Basis, bits_of, from_bools, to_bools
 import loader_blocks
+import loader_reuse
 from loader_circuit import LoaderCircuit
 
 QUBIT_CAP = 128
@@ -97,24 +98,40 @@ def decompose_blocks(matrices, ctx):
 
 
 def _blocks_in_order(matrices, order, ctx, seed):
+    """依 order 每 block_size 個輸出一個 block。
+
+    ctx["reuse"]：後面的 block 先吸收前面 block 的乘積（loader_reuse，免費的扇出）。
+    ctx["block_tries"]：每個 block 的貪婪跑幾次（不同亂數），取乘積最少的。
+    """
     m = ctx["block_size"]
     width = ctx["num_cols"] - 1
-    products = []
+    num_rows = matrices[0].shape[0]
+    skip_rows = {r for r in range(num_rows) if not ctx["valid"][r, :].all()}
+    rng = random.Random(seed)
+    products = []  # [mask, a, b, x, y]；mask 之後可能被後面的 block 加上輸出
     for start in range(0, len(order), m):
         members = order[start:start + m]
+        slots = [[_column_bits(matrices[j][r, :]) for r in range(num_rows)] for j in members]
+        if ctx.get("reuse") and products:
+            loader_reuse.absorb_earlier(slots, members, products, width, skip_rows, rng)
         rows, dont_care = [], []
-        for bank in range(matrices[0].shape[0]):
+        for bank in range(num_rows):
             row = dc = 0
-            for o, j in enumerate(members):
-                row |= _column_bits(matrices[j][bank, :]) << (o * width)
+            for o in range(len(members)):
+                row |= slots[o][bank] << (o * width)
                 dc |= _column_bits(~ctx["valid"][bank, :]) << (o * width)
             rows.append(row)
             dont_care.append(dc)
-        found = loader_blocks.search_block(rows, len(members), width, seed=seed + start, dont_care=dont_care)
-        for c, x, y, a, b in found:
+        best = None
+        for t in range(ctx.get("block_tries", 1)):
+            found = loader_blocks.search_block(rows, len(members), width, seed=seed + start + 1000 * t,
+                                               dont_care=dont_care)
+            if best is None or len(found) < len(best):
+                best = found
+        for c, x, y, a, b in best:
             mask = sum(1 << members[o] for o in bits_of(c))
-            products.append((mask, a, b, x, y))
-    return products
+            products.append([mask, a, b, x, y])
+    return [tuple(p) for p in products]
 
 
 DECOMPOSERS = {"columns": decompose_columns, "blocks": decompose_blocks}
@@ -143,7 +160,8 @@ def product_factors(a, b, x, y, ctx):
     return ctx["bank_func"](a) ^ ctx["low_func"](y), ctx["bank_func"](b) ^ ctx["low_func"](x)
 
 
-def compile_loader(table, num_vectors, J, brot, low_bits=4, method="blocks", block_size=6, tries=1, seed=0):
+def compile_loader(table, num_vectors, J, brot, low_bits=4, method="blocks", block_size=6, tries=1, seed=0,
+                   reuse=True, block_tries=1):
     """編一個 ANGLE_k。table 來自 loader_table.loader_tables。回傳 LoaderCircuit。"""
     sel_bits = (num_vectors - 1).bit_length()
     num_words = J * brot
@@ -182,6 +200,8 @@ def compile_loader(table, num_vectors, J, brot, low_bits=4, method="blocks", blo
         "num_cols": num_cols,
         "block_size": block_size,
         "tries": tries,
+        "reuse": reuse,
+        "block_tries": block_tries,
         "seed": seed,
         # 係數 int 的第 i 位對應 bank i+1 / 欄 i+1（bank 0、欄 0 已被模掉）
         "bank_func": lambda bits_: _sum_of(bank_ind, bits_),
