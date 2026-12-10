@@ -18,6 +18,7 @@ Kaggle 競賽 [Google Verifiable Quantum Circuit Compilation](https://www.kaggle
 | `tools/dqi_kmb_profile.py` | dqi 電路靜態剖面：指令數、條件 Toffoli、時間軸、qubit live 區間（1 GB 電路 13 秒、< 1 GiB） |
 | `tools/dqi_replay.py` | 分段重播官方 dqi 驗證（≤ 4 GiB）：結果與官方相同，另外列出失敗 shot 的輸入；可餵自訂輸入 |
 | `tools/dqi_structure_report.py` | 把剖面與重播結果整理成各階段 Toffoli、live qubit、失敗 shot 的表 |
+| `tools/invsqrt_rotation_fit.py` | invsqrt rotation 區塊：探測全部 x 的 rotation bit 與誤差、用線性規劃重新擬合角度（讓 min_margin 最大）、改寫電路 |
 | `out/` | 產生的電路與驗證結果（不進 git） |
 | `results/` | 實驗輸出與舊資料（不進 git） |
 | `~/.datasets/google-vqcc/data/` | 比賽資料：官方驗證程式、範例提交、題目 PDF |
