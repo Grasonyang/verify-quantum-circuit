@@ -142,23 +142,23 @@ def error2(tg, U, w, need_grad=True):
     Z = np.concatenate([M[:, r * B:(r + 1) * B] @ w[r] for r in range(R)], axis=1)  # M Wm (RB, RC)
     gram = np.concatenate([w[r].T @ Z[r * B:(r + 1) * B] for r in range(R)], axis=0)  # (RC, RC)
     quad = float(np.sum(gram * gram))
-    # 一次項 sum_rc x^T T x
+    # 一次項 sum_rc x^T T x：先組出 x_rc（RC 列，比 RB 少），再乘 Q（#44 的加速，結果相同）
     P = tg.sym_outer(U)
-    A = P @ tg.Q  # (RB, K)
-    Y = [w[r].T @ A[r * B:(r + 1) * B] for r in range(R)]  # (C, K)
-    lin = float(sum(np.sum(y * y * tg.lam) for y in Y))
+    X = np.concatenate([w[r].T @ P[r * B:(r + 1) * B] for r in range(R)])  # (RC, 2926)
+    Y = X @ tg.Q  # (RC, K)
+    lin = float(np.sum(Y * Y * tg.lam))
     value = quad - 2 * lin + tg.TT
     if not need_grad:
         return value, None, None
-    # 對 w
+    # 對 w 與 P：d lin / d x_rc = 2 Q (lam * y_rc)
+    Hx = (Y * tg.lam) @ tg.Q.T  # (RC, 2926)
     gw = np.empty_like(w)
-    gA = np.empty_like(A)
+    gP = np.empty_like(P)
     ZG = Z @ gram  # M Wm Gram (RB, RC)
     for r in range(R):
-        s = slice(r * B, (r + 1) * B)
-        YL = Y[r] * tg.lam
-        gw[r] = 4 * ZG[s, r * C:(r + 1) * C] - 4 * A[s] @ YL.T
-        gA[s] = -4 * w[r] @ YL
+        s, sc = slice(r * B, (r + 1) * B), slice(r * C, (r + 1) * C)
+        gw[r] = 4 * ZG[s, sc] - 4 * P[s] @ Hx[sc].T
+        gP[s] = -4 * w[r] @ Hx[sc]
     # 對 U：二次項經過 M，d quad / dM = 2 Wm Gram Wm^T
     GM = np.zeros((R * B, R * B))
     for r in range(R):
@@ -168,7 +168,7 @@ def error2(tg, U, w, need_grad=True):
             GM[sr, q * B:(q + 1) * B] = WG[:, q * C:(q + 1) * C] @ w[q].T
     GM *= 2
     gU = 4 * (GM * S) @ U  # dM_ij = 2 S_ij (du_i.u_j + u_i.du_j)，GM 對稱
-    gU += tg.sym_grad_to_U(U, gA @ tg.Q.T)
+    gU += tg.sym_grad_to_U(U, gP)
     return value, gU, gw
 
 
