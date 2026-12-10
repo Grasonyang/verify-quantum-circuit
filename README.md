@@ -22,6 +22,7 @@ Kaggle 競賽 [Google Verifiable Quantum Circuit Compilation](https://www.kaggle
 | `tools/invsqrt_angle_fit.py` | invsqrt rotation 角度重調：記下各 x 的 rotation 位元，用線性規劃讓最小餘裕最大 |
 | `tools/invsqrt_toffoli_scan.py` | 找恆為 0／1 或等於 XOR 的多餘 Toffoli |
 | `tools/invsqrt_qubit_roles.py` | 在指定指令猜每個 qubit 存的是 x、k、m、s、r、y 的哪個 bit |
+| `tools/dfthcsos/` | dfthcsos 提交的 pipeline（`build.py` 一條指令產生提交）與成本計算機 `costs.py`，見該資料夾的 README |
 | `out/` | 產生的電路與驗證結果（不進 git） |
 | `results/` | 實驗輸出與舊資料（不進 git） |
 | `~/.datasets/google-vqcc/data/` | 比賽資料：官方驗證程式、範例提交、題目 PDF |
