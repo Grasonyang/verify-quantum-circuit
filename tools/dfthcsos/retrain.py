@@ -59,20 +59,26 @@ def amplitude(theta, tree, brot):
 class Trainer:
     """一個形狀的狀態：二體角度 theta（brot 位元 word 單位）、w、h。"""
 
-    def __init__(self, R, B, C, brot=7, start=None, tol=1e-6):
+    def __init__(self, R, B, C, brot=7, start=None, tol=1e-6, init=None, ref=None, target=None):
+        """start：接續的 npz；init：直接給 (theta, w, h)（7 位元單位，#44 的 DF 起點）。
+        兩個都沒給時從公開分解改形狀（#10）。ref、target 可以傳進來避免重算。"""
         self.R, self.B, self.C, self.brot = R, B, C, brot
-        ref = inputs.read_reference()
+        ref = inputs.read_reference() if ref is None else ref
         base = feasibility.load_base()
         self.tree = base[1]
-        words, w, h = feasibility.build_variant(ref, base, R, B, C, 7)
-        self.words1 = words[:N]  # 一體 word（7 位元，沿用公開的）
-        theta = words[N:].astype(float)
+        self.words1 = base[0][:N]  # 一體 word（7 位元，沿用公開的）
         if start is not None:
             with np.load(start) as d:
                 theta, w, h = d["theta"], d["w"], d["h"]
+        elif init is not None:
+            theta, w, h = init
+        else:
+            words, w, h = feasibility.build_variant(ref, base, R, B, C, 7)
+            theta = words[N:].astype(float)
         self.theta = theta * 2.0 ** (brot - 7)  # 換成 brot 位元的單位，向量不變
         self.w, self.h = w, h
-        self.model = qat.Model(ref, qat.Target.from_reference(ref, tol=tol), R, B, C)
+        target = qat.Target.from_reference(ref, tol=tol) if target is None else target
+        self.model = qat.Model(ref, target, R, B, C)
 
     def error2(self, theta=None, w=None):
         theta = self.theta if theta is None else theta
@@ -114,17 +120,18 @@ class Trainer:
         self.w = res.x[nth:].reshape(shape)
         return res
 
-    def fit_w(self, theta, iters=1000):
-        """向量固定（theta 已經是整數 word）時只擬 w。"""
+    def fit_w(self, theta, iters=1000, w=None):
+        """向量固定（theta 已經是整數 word，或連續的起點）時只擬 w。"""
         U = qat.decode(theta, self.tree, self.brot)
+        w0 = self.w if w is None else w
 
         def fun(x):
-            value, _, gw = self.model.error2(U, x.reshape(self.w.shape))
+            value, _, gw = self.model.error2(U, x.reshape(w0.shape))
             return value, gw.ravel()
 
-        res = minimize(fun, self.w.ravel(), jac=True, method="L-BFGS-B", bounds=[(0, None)] * self.w.size,
+        res = minimize(fun, w0.ravel(), jac=True, method="L-BFGS-B", bounds=[(0, None)] * w0.size,
                        options={"maxiter": iters, "maxcor": 30, "ftol": 0, "gtol": 1e-14})
-        return res.x.reshape(self.w.shape), float(np.sqrt(max(res.fun, 0.0)))
+        return res.x.reshape(w0.shape), float(np.sqrt(max(res.fun, 0.0)))
 
     def save(self, path, **extra):
         np.savez(path, theta=self.theta * 2.0 ** (7 - self.brot), w=self.w, h=self.h, brot=self.brot,
