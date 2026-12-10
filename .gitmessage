@@ -8,7 +8,7 @@
 #
 # 內文（空一行後）：說明「為什麼」改，而不是「改了什麼」；每行 72 字元內
 # 有破壞性變更時寫：BREAKING CHANGE: <說明>
-# 關聯 issue：Refs: .scratch/<feature>/issues/NN-<slug>.md
+# 關聯 issue：Refs: #<編號>（GitHub issue）
 #
 # 範例：
 #   feat(cluster): 用 GPU 版 k3s 映像重建叢集以接上 HAMi
