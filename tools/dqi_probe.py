@@ -22,6 +22,7 @@ span 需要的參考 shot 要比狀態的自由度多（約 900），建議 4096
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -49,8 +50,10 @@ class Runner:
         self.work = work
         work.mkdir(parents=True, exist_ok=True)
         regs = work / 'registers.kmb'
-        if not regs.exists():
-            kmb.write_registers_only(regs)
+        if not regs.exists():   # 先寫暫存檔再改名，避免別的程序讀到寫一半的檔
+            tmp = work / f'registers.{os.getpid()}.tmp'
+            kmb.write_registers_only(tmp)
+            tmp.rename(regs)
         registers = km.Circuit.from_file(str(regs))
         spec = ver.ProblemSpecDQI.benchmark_instance()
         syn_q, mbuc_b, _ = ver.validate_registers(registers, spec)
@@ -70,7 +73,7 @@ class Runner:
         return max(c for c in self.kmb.cut_points([t]) if c <= t)
 
     def run_ops(self, ops: Ops) -> None:
-        path = self.work / 'piece.kmb'
+        path = self.work / f'piece_{os.getpid()}.kmb'   # 每個程序自己的檔，兩個探針同時跑也不會互相蓋掉
         self.kmb.write_segment(path, encode(ops), registers=False)
         c = km.Circuit.from_file(str(path), format='kmb')
         for s in self.sims:
