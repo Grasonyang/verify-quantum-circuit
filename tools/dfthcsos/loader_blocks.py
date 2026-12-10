@@ -28,16 +28,21 @@ def kron(c, x, width):
 
 
 class BlockSearch:
-    """一個 block 的貪婪搜尋。rows：每個 bank 的 H_b（int，m*W 位元）。"""
+    """一個 block 的貪婪搜尋。
 
-    def __init__(self, rows, m, width, rng):
+    rows：每個 bank 的 H_b（int，m*W 位元）。dont_care：同樣長度的 list，標出不存在的位址
+    （最後一個 bank 只有前幾欄），這些位元的值隨便，只要 H_b 落在 S + 這些方向 裡就好。
+    """
+
+    def __init__(self, rows, m, width, rng, dont_care=None):
         self.m, self.width, self.rng = m, width, rng
         self.rows = rows
+        self.dont_care = dont_care or [0] * len(rows)
         self.S = Basis()  # 已選的元素，tag 是元素編號
-        self.Q = Basis()  # RS + S
-        for r in rows:
-            self.Q.add(r, 0)
-        self.rs_dim = len(self.Q)
+        self.Q = Basis()  # RS + S；有 don't care 的列先不放，最後不夠再補
+        for r, dc in zip(rows, self.dont_care):
+            if not dc:
+                self.Q.add(r, 0)
         self.elements = []  # (乘積編號, 0 = x 方向 / 1 = y 方向)
         self.products = []  # (c, x, y)
 
@@ -120,17 +125,30 @@ class BlockSearch:
         self._add(*best)
         return 1 if best1 is not None else 0
 
+    def _with_dont_care(self, dc):
+        """S 加上 dc 的各個位元方向（tag 放在元素編號之後，解係數時丟掉）。"""
+        basis = self.S.copy()
+        for i in bits_of(dc):
+            basis.add(1 << i, 1 << (len(self.elements) + i))
+        return basis
+
     def run(self):
-        while self.deficiency() > 0:
-            self.step()
-        return self.products
+        while True:
+            while self.deficiency() > 0:
+                self.step()
+            missing = [r for r, dc in zip(self.rows, self.dont_care)
+                       if dc and not self._with_dont_care(dc).contains(r)]
+            if not missing:
+                return self.products
+            self.Q.add(missing[0], 0)  # 這一列靠 don't care 蓋不住，當一般的列處理
 
     def coefficients(self):
         """每個 bank 的 H_b 寫成元素的組合：回傳 (a, b) 兩個 list，a[i] 是乘積 i 在各 bank 的係數（int）。"""
         n = len(self.products)
         a, b = [0] * n, [0] * n
-        for bank, row in enumerate(self.rows):
-            tag = self.S.express(row)
+        keep = (1 << len(self.elements)) - 1
+        for bank, (row, dc) in enumerate(zip(self.rows, self.dont_care)):
+            tag = self._with_dont_care(dc).express(row) & keep
             for e in bits_of(tag):
                 i, side = self.elements[e]
                 if side == 0:
@@ -140,16 +158,9 @@ class BlockSearch:
         return a, b
 
 
-def search_block(rows, m, width, seed, tries=1):
-    """跑 tries 次貪婪（不同亂數），回傳乘積最少的那次：list of (c, x, y, a, b)。
-
-    a、b 是 bank 係數（int，第 i 位是 rows[i] 那個 bank）。
-    """
-    best = None
-    for t in range(tries):
-        search = BlockSearch(rows, m, width, random.Random(seed * 1000 + t))
-        search.run()
-        if best is None or len(search.products) < len(best.products):
-            best = search
-    a, b = best.coefficients()
-    return [(c, x, y, a[i], b[i]) for i, (c, x, y) in enumerate(best.products)]
+def search_block(rows, m, width, seed, dont_care=None):
+    """跑一次貪婪，回傳 list of (c, x, y, a, b)。a、b 是 bank 係數（int，第 i 位是 rows[i] 那個 bank）。"""
+    search = BlockSearch(rows, m, width, random.Random(seed), dont_care)
+    search.run()
+    a, b = search.coefficients()
+    return [(c, x, y, a[i], b[i]) for i, (c, x, y) in enumerate(search.products)]

@@ -14,6 +14,7 @@
 """
 
 import itertools
+import random
 
 import numpy as np
 
@@ -79,21 +80,40 @@ def decompose_columns(matrices, ctx):
 
 
 def decompose_blocks(matrices, ctx):
-    """每 block_size 個輸出一個 block，用 loader_blocks 的貪婪法找共用的乘積。"""
+    """每 block_size 個輸出一個 block，用 loader_blocks 的貪婪法找共用的乘積。
+
+    輸出怎麼分組會影響結果：第 0 次照原順序，之後每次隨機打亂（共 ctx["tries"] 次），取乘積最少的。
+    """
+    rng = random.Random(ctx["seed"])
+    best = None
+    for attempt in range(ctx["tries"]):
+        order = list(range(len(matrices)))
+        if attempt:
+            rng.shuffle(order)
+        products = _blocks_in_order(matrices, order, ctx, seed=ctx["seed"] * 100 + attempt)
+        if best is None or len(products) < len(best):
+            best = products
+    return best
+
+
+def _blocks_in_order(matrices, order, ctx, seed):
     m = ctx["block_size"]
     width = ctx["num_cols"] - 1
     products = []
-    for start in range(0, len(matrices), m):
-        block = matrices[start:start + m]
-        rows = []
-        for bank in range(block[0].shape[0]):
-            row = 0
-            for o, M in enumerate(block):
-                row |= _column_bits(M[bank, :]) << (o * width)
+    for start in range(0, len(order), m):
+        members = order[start:start + m]
+        rows, dont_care = [], []
+        for bank in range(matrices[0].shape[0]):
+            row = dc = 0
+            for o, j in enumerate(members):
+                row |= _column_bits(matrices[j][bank, :]) << (o * width)
+                dc |= _column_bits(~ctx["valid"][bank, :]) << (o * width)
             rows.append(row)
-        found = loader_blocks.search_block(rows, len(block), width, seed=ctx["seed"] + start, tries=ctx["tries"])
+            dont_care.append(dc)
+        found = loader_blocks.search_block(rows, len(members), width, seed=seed + start, dont_care=dont_care)
         for c, x, y, a, b in found:
-            products.append((c << start, a, b, x, y))
+            mask = sum(1 << members[o] for o in bits_of(c))
+            products.append((mask, a, b, x, y))
     return products
 
 
@@ -167,6 +187,9 @@ def compile_loader(table, num_vectors, J, brot, low_bits=4, method="blocks", blo
         "bank_func": lambda bits_: _sum_of(bank_ind, bits_),
         "low_func": lambda bits_: _sum_of(low_ind, bits_),
     }
+    valid = np.zeros((num_banks, num_cols), dtype=bool)
+    valid[bank, low] = True
+    ctx["valid"] = valid[1:, 1:]
     matrices = [column_matrix(residual[j], bank, low, num_banks, num_cols)[1:, 1:] for j in basis_outputs]
     acc = {o: 0 for o in outputs}
     for mask, a, b, x, y in DECOMPOSERS[method](matrices, ctx):
