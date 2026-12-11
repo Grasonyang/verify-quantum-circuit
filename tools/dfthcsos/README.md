@@ -42,6 +42,10 @@ VERIFY_OUT=out/verify scripts/verify.sh dfthcsos out/dfthcsos         # 官方�
 | `dfinit.py` | #44：新形狀從 FCIDUMP 的 DF 特徵分解起步，直角座標連續訓練（train）與不限 error_1 的 refit + 官方連續複核（refit） |
 | `quantize.py` | #45：量化方法，freeze（敏感度優先的逐步凍結）、cd（格點座標下降）、lns、refit（一體 word 跟著 h1' 走 + 完整 refit） |
 | `test_quantize.py` | `quantize.py` 的測試（增量 error_2 與直接重算一致） |
+| `gpu.py` | #59：error_2 的 GPU 版（torch，直接算殘差，fp32 也準） |
+| `test_gpu.py` | `gpu.py` 的值與梯度和 `qat.py` 一致（沒有 GPU 時跳過） |
+| `gpu_train.py` | #59：新形狀的長時間連續訓練（scipy L-BFGS-B，函數與梯度在 GPU 上算） |
+| `transfer.py` | #59：把現形狀的連續解切成新形狀的起點（split2、peel、peel_split） |
 | `loader_compile.py` | 自寫 angle loader 編譯器（#11）的主程式：angle word → `angle_k_*.kmb`，並用官方模擬檢查 |
 | `loader_table.py` | 每個 ANGLE_k 的差分 delta、kernel 組合、dead word |
 | `loader_synth.py` | 一個 loader 的合成：快取 → 乘積 → 線性剩餘 → 反算 |
@@ -515,3 +519,46 @@ kernel（bit5 xor bit6 是固定的 low 乘積），座標下降的 ±1、±2 �
 - **CPU 的極限與 GPU 能加什麼**：每階段 L-BFGS 步數 300 → 600 只多降 0.00006；大鄰域搜尋沒有進步。
   單執行緒一次完整的 freeze + cd 約 45 分鐘。GPU 能做的是從頭就帶著量化訓練（straight-through、大量步數、多個起點），
   讓連續解一路保持在格點附近，而不是先走遠再拉回來；這是本票唯一沒試、而且證據指向的方向。
+
+## GPU 長時間連續訓練（issue #59，2026-12-11）
+
+```bash
+uv sync --group gpu                                                                   # 裝 torch（CUDA 13.0）
+.venv/bin/python -m unittest tools/dfthcsos/test_gpu.py
+.venv/bin/python tools/dfthcsos/gpu_train.py --R 12 --B 95 --C 34 --steps 300000 --out c12.npz      # DF 起點；約每秒 16 步、< 3 GB
+.venv/bin/python tools/dfthcsos/transfer.py peel --start pub.npz --out s12.npz                      # 從現形狀的解切出起點
+.venv/bin/python tools/dfthcsos/gpu_train.py --R 12 --B 95 --C 34 --start s12.npz --out c12b.npz
+```
+
+問題：#44 在 CPU 上只跑了約 6,000 步，新形狀的連續 error_2 還在降。在 GPU 上跑到收斂，能不能降到可量化的水準？
+
+**門檻**：現形狀從公開解出發，連續 error_2 收斂在 **0.01319**；公開解量化後是 0.0197，所以量化約 +0.006。
+新形狀的連續 error_2 要 ≤ 約 0.013～0.014，量化後才可能過 0.020。
+
+**實作上的兩個發現**
+- torch 的 L-BFGS 在這個問題收斂慢（1,000 步 0.12，scipy 的 L-BFGS-B 0.084），fp64 也一樣，所以差在最佳化器；
+  改成 scipy L-BFGS-B、只把函數與梯度放到 GPU。fp32 與 fp64 結果相同（2,000 步 0.06706／0.06699），fp32 快一倍。
+- 直接算殘差 `||T_sym - sum x x^T||`，不用 qat.py 的展開式（三項都約 148，相減剩 4e-4，fp32 會被吃掉）。
+
+**結果**（連續、不量化的 error_2；停的時候每 2 萬步只再降約 0.001）
+
+| 形狀 (R,B,C) | T·Q（公開 loader） | 起點 | 步數 | error_2 |
+|---|---:|---|---:|---:|
+| (9,127,45) 現形狀 | 1.000 | DF | 47,000 | 0.0307 |
+| (9,127,45) 現形狀 | 1.000 | 公開解 | 21,000（收斂） | **0.01319** |
+| (12,95,34) | 0.934 | DF | 53,000 | 0.0353 |
+| (12,95,34) | 0.934 | peel（從公開解切出） | 100,000 | 0.0233 |
+| (12,79,45)（1,024 位址，selection 10 位元） | 0.960 | peel_split（從收斂解切出，保留 97.9% 權重） | 60,000 | 0.0266 |
+| (18,63,23) | 0.827 | DF | 41,000 | 0.0491 |
+| (18,63,23) | 0.827 | split2（從公開解切出） | 47,000 | 0.0373 |
+| (18,63,23) | 0.827 | split2（從收斂解切出） | 60,000 | 0.0358 |
+| (15,63,30) | 0.843 | DF | 40,000 | 0.0614 |
+| (20,47,26) | 0.826 | DF | 41,000 | 0.0742 |
+
+### 結論
+
+- **起點比形狀重要**：同一個現形狀，DF 起點 4.7 萬步只到 0.031，公開解起點 2 萬步收斂到 0.0132。
+  從公開解切出的起點也比 DF 好（(12,95,34) 0.023 vs 0.035；(18,63,23) 0.036 vs 0.049）。
+- **但沒有一個新形狀接近門檻**：最好的是 (12,95,34) 0.023，門檻約 0.013；省最多的 (18,63,23) 停在 0.036。
+  加上任何新 word 都要自己編 loader（至少 +6%），**化學換形狀這條路結案**。
+- 公開解的好，大概來自「好的起點 + 長時間的量化訓練」一起演化，不是單靠連續最佳化能從別的起點追上的。
