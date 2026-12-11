@@ -16,6 +16,7 @@ Kaggle 競賽 [Google Verifiable Quantum Circuit Compilation](https://www.kaggle
 | `scripts/smoke.py` | 快速檢查（metric 格式檢查 + 各題快檢），幾秒 |
 | `scripts/dqi_queue.sh` | dqi 佇列：同一時間只跑一個會載入 dqi 電路的工作 |
 | `tools/invsqrt_profile.py` | invsqrt 電路剖面：逐指令 live-qubit 數、各階段 Toffoli、rotation 權重位元 |
+| `tools/invsqrt_anchor_align.py` | 兩份 invsqrt 電路的 Toffoli 差額落在哪一段：用共有乘積當錨點對齊 |
 | `tools/kmb_stream.py` | 串流讀 .kmb（不整個載入），也能切成小段 .kmb |
 | `tools/dqi_kmb_profile.py` | dqi 電路靜態剖面：指令數、條件 Toffoli、時間軸、qubit live 區間（1 GB 電路 13 秒、< 1 GiB） |
 | `tools/dqi_replay.py` | 分段重播官方 dqi 驗證（≤ 4 GiB）：結果與官方相同，另外列出失敗 shot 的輸入；可餵自訂輸入 |
