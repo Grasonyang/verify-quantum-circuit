@@ -90,9 +90,42 @@ def peel(U, w, B_main=95, C_main=34, group=3):
     return np.concatenate(U_main + U_extra), np.stack(w_main + w_extra)
 
 
+def peel_split(U, w, B_new=79, group=3):
+    """(9,127,45) → (12,79,45)：每一欄拆成「主向量上的部分」與「剩下向量上的部分」。
+
+    每個舊區塊留 B_new 個最重要的向量當主區塊（45 欄全留，只是少了一些向量）；
+    剩下 48 個向量與「每欄在它們上面的那一部分」，每 group 個舊區塊合成一個新區塊：
+    向量取最重要的 B_new 個，欄取最重要的 C 個（3 × 45 = 135 欄挑 45 欄）。
+    目的：A = 76 + 12 × 79 = 1,024 個位址，selection 從 11 位元降成 10 位元（council 的 Gemini 方向 2）。
+    """
+    R, B, C = w.shape
+    U_main, w_main, rest = [], [], []
+    for r in range(R):
+        W = w[r] ** 2
+        vecs = np.sort(np.argsort(-W.sum(axis=1))[:B_new])
+        U_main.append(U[r * B + vecs])
+        w_main.append(w[r][vecs])
+        rv = np.setdiff1d(np.arange(B), vecs)
+        rest.append((U[r * B + rv], w[r][rv]))
+    U_extra, w_extra = [], []
+    for g in range(0, R, group):
+        Us = np.concatenate([u for u, _ in rest[g:g + group]])
+        nb = [x.shape[0] for _, x in rest[g:g + group]]
+        wn = np.zeros((sum(nb), C * len(nb)))
+        i = 0
+        for k, (_, x) in enumerate(rest[g:g + group]):
+            wn[i:i + x.shape[0], k * C:(k + 1) * C] = x
+            i += x.shape[0]
+        vecs = np.sort(np.argsort(-(wn ** 2).sum(axis=1))[:B_new])
+        cols = np.sort(np.argsort(-(wn[vecs] ** 2).sum(axis=0))[:C])
+        U_extra.append(Us[vecs])
+        w_extra.append(wn[np.ix_(vecs, cols)])
+    return np.concatenate(U_main + U_extra), np.stack(w_main + w_extra)
+
+
 def main():
     parser = argparse.ArgumentParser(description="把 (9,127,45) 的連續解切成新形狀的起點")
-    parser.add_argument("mode", choices=["split2", "peel"])
+    parser.add_argument("mode", choices=["split2", "peel", "peel_split"])
     parser.add_argument("--start", type=Path, required=True, help="(9,127,45) 的 npz（theta、w）")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -100,7 +133,7 @@ def main():
     with np.load(args.start) as d:
         theta, w = d["theta"], d["w"]
     U = qat.decode(theta, tree, 7)
-    Un, wn = (split2 if args.mode == "split2" else peel)(U, w)
+    Un, wn = {"split2": split2, "peel": peel, "peel_split": peel_split}[args.mode](U, w)
     R, B, C = wn.shape
     kept = sum(float(np.sum(x ** 2)) for x in wn) / float(np.sum(w ** 2))
     log(f"{args.mode}：(9,127,45) → ({R},{B},{C})，保留權重平方和的 {kept:.1%}")
