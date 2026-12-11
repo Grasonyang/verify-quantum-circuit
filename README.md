@@ -23,6 +23,10 @@ Kaggle 競賽 [Google Verifiable Quantum Circuit Compilation](https://www.kaggle
 | `tools/dqi_structure_report.py` | 把剖面與重播結果整理成各階段 Toffoli、live qubit、失敗 shot 的表 |
 | `tools/dqi_make_shots.py` | 造 dqi 自訂輸入（指定 weight、官方分佈、或從 JSON 讀失敗 shot 的錯誤），給 `dqi_replay.py --shots-npz` |
 | `tools/dqi_probe.py` | 定位失敗 shot 從哪個指令開始出錯：HMR 前的值、線性關係違反、罕見的非 0 qubit |
+| `tools/dqi_bfix_shots.py` | 造 B 類失敗分析用的輸入：同 weight 隨機、同位置換值的「家族」、失敗輸入的變體、分類用批次（#69） |
+| `tools/dqi_bfix_census.py` | 大量隨機抽樣找 B 類失敗（平行跑 `dqi_replay.py`，GB10 上每秒約 2,800 發），量失敗率 |
+| `tools/dqi_bfix_state.py` | 看解碼器中途狀態：各暫存器只跟位置有關／隨值變動／全 0、Λ 係數是否已算出、失敗輸入多出來的全 0 暫存器 |
+| `tools/dqi_bfix_skipmid.py` | 「跳過中段」實驗：正向跑到乾淨切點後直接接反向段，判斷失敗出在哪一大段 |
 | `tools/kmb_edit.py` | 串流改寫 .kmb：一段指令解開成一列一個指令，插入／修改後寫回 |
 | `tools/kmx_stream.py` `tools/dqi_kmx_diff.py` | 讀上游釋出的 .kmx 階段，與 .kmb 的一段指令比對 |
 | `tools/invsqrt_rotation_fit.py` | invsqrt rotation 區塊：探測全部 x 的 rotation bit 與誤差、用線性規劃重新擬合角度（讓 min_margin 最大）、改寫電路 |
