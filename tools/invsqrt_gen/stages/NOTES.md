@@ -12,8 +12,12 @@
 | `parts.py` | 共用零件：沿用 div2.py 的 Emit／Pool／comp／uncomp／xall／f_maj／f_top，加上 AND 型近似進位 `mux_in`／`mux_out` |
 | `div1.py` | DIV1 正向 [2103, 3940) 全部由參數產生；反算第 10..6 列 [30559, 31930)（`emit_reverse_mid`）與第 2、1 列 [32790, 33238)（`emit_reverse_low`） |
 | `main_fwd.py` | 主除法正向的規則列 [6930, 8701)：ctl = q34 → q4 共 17 列（full／ctlcin／ctlinv 三種） |
-| `main_rev.py` + `main_rev_row.tpl` | 主除法反算的規則列 [14060, 21104)：12 列結構完全相同，用「列樣板」產生（見下） |
+| `main_rev.py` + `main_rev_row.tpl` | （舊，第 2 輪起不用）主除法反算的規則列 [14060, 21104)：「列樣板」 |
 | `template.py` | 列樣板工具：把一列指令的線換成「鏈上相對位置」、bit 換成「池基底 + 偏移」，再逐列代入 |
+| `rev_rows.py` | **第 2 輪**：主除法反算一列的真正產生器（3 條進位線、量測後分支、BIT_INVERT 條件 bit），列寬 n、進位線優先序、kept 都是參數 |
+| `main_rev2.py` | **第 2 輪**：用 rev_rows 產生主除法反算 [12689, 21122)（15 列）與窄列 [12130, 12340)（ctl q31 q0 q1） |
+| `main_fwd_tail.py` | **第 2 輪**：主除法正向尾段 [8701, 9015)（ctl q3 q2 q1 q0 q31 的窄列，mux 進位） |
+| `test_rev_rows.py` | **第 2 輪**：rev_rows 的單列測試（正向一列 + 反算一列 = 恆等），n = 3..7、三種列、6 種線序 |
 | `build_stages.py` | 把上面全部（加 DIV2）接回 e7528f5d，寫 .kmb + .json（每段範圍、CCX、是否逐字相同、自製比例） |
 | `lift.py`、`probe.py` | 上一位留下的閱讀工具（把指令抬成零件清單；存全部 x 的線值） |
 
@@ -29,6 +33,21 @@
 scripts/verify.sh invsqrt out/invsqrt_gen/stages/gen-r3.kmb # 約 1 分鐘
 ```
 （--stage 用的是接回後的新位置：DIV2 反算多 6 條 CX，之後的段都往後移 6；gen-r3.json 裡有 new_range。）
+
+第 2 輪的重現（全部 x 約 30 秒、官方驗證約 70 秒）：
+```bash
+.venv/bin/python tools/invsqrt_gen/stages/main_rev2.py        # 反算規則列 + 窄列逐字比對
+.venv/bin/python tools/invsqrt_gen/stages/main_fwd_tail.py
+.venv/bin/python tools/invsqrt_gen/stages/test_rev_rows.py    # 單列測試（約 1 分鐘）
+.venv/bin/python tools/invsqrt_gen/stages/build_stages.py out/invsqrt_gen/stages/gen-r7.kmb
+# 變體：--rev-wires 34 27 22 ／ --hi-order 30 35 34 27 ／ --tail-swap ／ --tailrev-swap
+ST="--stage 2103:3940 --stage 3940:5619 --stage 6930:8701 --stage 8701:9015 --stage 12130:12340 --stage 12689:21122 \
+ --stage 26834:29555 --stage 30226:30565 --stage 30565:31936 --stage 32796:33244"
+.venv/bin/python tools/invsqrt_gen/check.py out/invsqrt_gen/stages/gen-r7.kmb out/invsqrt_gen/stages/chk-gen-r7 $ST \
+  --ref out/invsqrt_gen/chk-e7528.npz --workers 5
+VERIFY_OUT=out/invsqrt_gen/stages/verify-gen-r7v scripts/verify.sh invsqrt out/invsqrt_gen/stages/gen-r7v.kmb
+```
+（上一輪的「下一步」第 1、2 項的一部分已在第 2 輪做完，見下面「第 2 輪」一節。）
 
 ## 2026-12-16 這一輪做完的（全部是量到的）
 
@@ -106,6 +125,79 @@ scripts/verify.sh invsqrt out/invsqrt_gen/stages/gen-r3.kmb # 約 1 分鐘
 3. DIV1 邊界段：照中間列的零件拆，量一下能不能寫成「對第 5–15 列的低 3 位再跑一次」的迴圈。
 4. 主除法正向頭尾、反算頭尾。
 4. 全部做完後才做小 x 特例的自動重推（`../build.py` 的 `rederive` 是 parity bit 的範例）。
+
+## 2026-12-16 第 2 輪（下午）做完的（全部是量到的）
+
+### 結果
+| 段 | 原電路範圍 | 產生方式 | 逐字相同 | 每 shot Toffoli（check.py --stage） |
+|---|---|---|---|---|
+| DIV1 正向 | [2103, 3940) | div1.py | 是 | 129.0 |
+| DIV2 正向 | [3940, 5619) | ../div2.py | 是 | 122.0 |
+| 主除法正向規則列 | [6930, 8701) | main_fwd.py | 是 | 127.0 |
+| **主除法正向尾段（新）** | [8701, 9015) | main_fwd_tail.py | 是 | 22.0 |
+| **主除法反算窄列 q31 q0 q1（新）** | [12130, 12340) | main_rev2.emit_tail + rev_rows | 是 | 9.5 |
+| **主除法反算規則列（換成真產生器，多收 3 列）** | [12689, 21122) | main_rev2.emit + rev_rows | 是 | 152.0 |
+| DIV2 反算 | [26834, 29549) | ../div2.py | 差 6 條互相抵銷的 CX | 121.0 |
+| **DIV1 反算第 13..11 列（新）** | [30220, 30559) | div1.emit_reverse_hi | 是 | 15.0 |
+| DIV1 反算第 10..6 列 | [30559, 31930) | div1.py | 是 | 60.0 |
+| DIV1 反算第 2、1 列 | [32790, 33238) | div1.py | 是 | 20.0 |
+
+- 合計 **797.5 / 1,432.81 = 55.7%** 的每 shot Toffoli 由我們的程式產生（上一輪 702.0 = 49.0%，其中 123 是列樣板；
+  這一輪起**沒有列樣板了**，全部是規則產生）。靜態 CCX 984 / 1,701 = 57.9%。任務的 75% **沒有達到**。
+- gen-r7（預設參數）和原電路 bytes 相同（sha256 d34fc99d…，上一輪已官方驗證），check.py 全部 x：
+  x 還原、scratch 乾淨、rotation 位元與相位每個 x 都和原電路相同。輸出 `out/invsqrt_gen/stages/chk-gen-r7.json`。
+- **證明產生器是真的：每個新段各做一個「改參數、仍應正確」的變體**，每份都 check.py 全部 3,133,452 個 x
+  （x 還原 0 錯、scratch 0 錯、相位不過 0、rotation 位元與最後相位和原電路每個 x 都相同），再官方驗證：
+
+  | 變體檔 | 改了什麼 | sha256 開頭 | 官方驗證 |
+  |---|---|---|---|
+  | gen-r4v | 主除法反算 15 列的進位線優先序 (22,34,27)→(34,27,22)（q4、q5 列 (34,22,27)→(34,27,22)） | 868d7aba | PASS 60,112.027 |
+  | gen-r5v | DIV1 反算第 13..11 列的進位線順序 (30,35,27,34)→(30,35,34,27) | 36429a32 | PASS 60,111.970 |
+  | gen-r6v | 主除法正向尾段 q3 列：mux 改放 q22、兩條進位線對調 | 8366f023 | PASS 60,111.997 |
+  | gen-r7v | 主除法反算窄列 q0 列的兩條進位線對調 | f99751ef | PASS 60,112.026 |
+
+  分數差異是量測亂數（每 shot Toffoli 的抽樣），變體的期望成本和原電路一樣（check.py 每 shot 1,432.8114 全相同）。
+  salt 對照（證明這些差異是雜訊）：`--salt salt1` 時 gen-r5v 是 60,112.046、和原電路同 bytes 的 gen-r7 是 60,111.984；
+  預設 salt 時 gen-r5v 60,111.970、原電路 60,112.023。兩份的高低隨 salt 對調，差距 ±0.04，**不是改進**。
+- 單列測試 `test_rev_rows.py`：正向一列緊接反算一列，n = 3..7 × {full, ctlcin, ctlinv} × 6 種線序，
+  加幾種 kept，4,096 個隨機輸入與隨機量測，全部「線還原、scratch 乾淨、相位 0」。
+  已知排不下的組合：n = 7、kept = (3,5)、3 條線（c3、c5 都量到 1 時要一次重算 4 個進位），產生器會直接報錯。
+  也做過反向測試：把補相位的 Z 拿掉，測試會抓到相位錯。
+
+### 主除法反算一列的規則（rev_rows.py，給下一位）
+（以 full 列為例；ctlcin／ctlinv／窄列只差進位輸入 c0 是哪條線、視窗位移一格）
+- 框架：comp(ctl, W 由高到低) → 全反相（ctlinv 先多翻 ctl）→ 本體 → 全反相 → comp(ctl, W 由高到低)。
+  原電路的列邊界和舊樣板的切法差 2 行，所以新範圍改成對齊整列 [12689, 21122)。
+- 前向掃（算 c1..cn）：第 i 位先「算和」（CX a b、CX c b、補正向 HMR 的 Z）；若 c_i 是 kept，
+  把上一個 kept 之後的段內進位由高到低清掉（HMR + CZ，不花 Toffoli）；再算 c_{i+1} 放進「優先序最前面的空線」。
+  沒有空線時，把最低的 kept 進位 X 量測丟掉 → 分兩支。kept 預設 = 偶數號（2、4、6）；q4 列（n=6）是 (3,5)。
+- TOP 之後的收尾：(a) 最高的進位若前一個還在、且高於所有待補的量測 → 直接清；(b) 否則有待補（量到 1）的 c_k →
+  從下面最近的還在的進位重算到 c_{k-1}，補 `Z c_{k-1}` 和 CZ，再清掉；若上面還有沒處理的進位，最低的重算結果留著當之後的起點；
+  (c) 否則把最高的進位量測丟掉 → 分兩支。量到 0 的支先吐。
+- 分支裡：會留下作用的閘加條件，成對抵銷的 CX／X 不加；正向 HMR 的 Z 在分支裡要 cond∧F，用 PUSH/PUSH/BIT_INVERT 組 AND bit。
+  量測在分支裡時同時發 cond∧¬m 與 cond∧m 兩個 bit（就算 ¬m 那支是空的也發，原電路這樣）。
+- bit：分支以前的一般清進位（與窄列的 mux 清除）用 B 池，量測、條件 bit、分支裡的清進位依序用 A 池。
+- 期望值：n=7、3 條線每列 10.25 個 Toffoli（正+反單列測試量到 18.242 = 正向 8 + 反算 10.24）。
+  單列測試量到的「正+反」：n=3 8.52、n=4 10.505、n=5 13.0、n=6 15.72、n=7 18.24（full 列）。
+
+### 沒做（這一輪看過、記下結構）
+- **主除法反算窄列 q2、q3 [12340, 12689)**（約 12 Toffoli）：和引擎不一樣。q2 列 c1 用正向型 MAJ 算、mux 立刻清掉，
+  最後 c1 直接量測、用 CCZ 對 mux 的輸入補相位；q3 列的條件重算是「每條閘都加條件」的寫法。要另寫。
+- **主除法反算頭段其他部分 [11620, 12130)**：相位多工、旋轉（Z_POW）、SWAP、CCZ 相位修正，不是除法列。
+- **主除法反算尾段 [21122, 26834)**：不是單純的 q34 列。依序是：u² 相關的 CX 雜湯（SWAP、NEG、成串 CZ）、
+  q34 列（整列在 b1180 的分支裡，約 800 行）、更窄的列（22412、23041、23464 起，各自掛在 b1180∧b339 之類的條件上）、
+  然後 23767 起是開根號段的反算（鏈 q29 q25 q31 q0..q4，五列掛在 b1408 條件上、中間夾 Z_POW 旋轉）。
+  原本以為的「主除法反算尾段 129 Toffoli」其實橫跨好幾個階段，要先切清楚邊界。
+- DIV1 反算第 5..3 列 [31930, 32790)（32.5）：進位輸入是 q8..q12、q24 的長串 parity 再 AND；r5 用分段 + 量測，
+  r4、r3 整條留著但中間有一次量測後條件重算（b1617）。零件都在 div1.emit_reverse_mid，需要自訂 c0。
+- DIV1 邊界段 [29549, 30220)（34）、主除法正向頭段 [6442, 6930)（39，和 u² 交錯）、u²、開根號、normalize：沒開始。
+
+### 下一步（照划算程度）
+1. DIV1 反算第 5..3 列：把 emit_reverse_mid 的 c0 改成可插入的函式（parity + AND），32.5 Toffoli。
+2. 主除法反算窄列 q2、q3：在 rev_rows 加「c0 提早釋放 + c1 用 CCZ 補相位」的選項，約 12。
+3. 切清楚 [21122, 26834) 各階段的邊界（用 lift.py），先做 q34 列與更窄的列（都是 rev_rows 型的分支，只是外面多一層條件）。
+4. 設計層要用的「除數變窄」：rev_rows 已經能吐任意 n（單列測試 n=3..7 都過），正向 main_fwd 也能換 div；
+   但頭尾段還是照抄，換列寬前要先把頭尾段也做成參數。
 
 ## 機器
 GB10：check.py 5 個行程、每個 < 1 GiB，全部 x 約 20 秒；官方驗證約 1 分鐘、0.5 GiB。

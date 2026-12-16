@@ -292,6 +292,54 @@ def emit_reverse_mid(p: Params | None = None, rows_rev=(10, 9, 8, 7, 6), stack=(
     return e.lines
 
 
+REV_HI_RANGE = (30220, 30559)     # 反算第 13..11 列（c1 在邊界段就算好留著）
+REV_HI_HELD = {13: 27, 12: 35, 11: 30}   # 各列的 c1 留在哪條線（邊界段算的）
+
+
+def emit_reverse_hi(p: Params | None = None, rows_rev=(13, 12, 11), held=None, order=(30, 35, 27, 34),
+                    t=23, bit0=1932):
+    """反算第 13..11 列：c1 已在線上（邊界段算好），其他進位整條鏈留著再清，最後用 mux 重算 c0 把 c1 清掉。
+
+    每列：COMP → Z c1（補 c1 的正向相位）→ 翻轉 W[1:] → c2 放 t、其餘進位用 order 裡「還沒被占的線」的最後幾條
+    → TOP → 由高到低清到 c2 → 翻回 → mux 算 c0 進 t、用 c0 清 c1 → UNCOMP → 清 mux。
+    """
+    from div2 import r_step, r_top, r_unstep
+    p = p or Params()
+    held = dict(REV_HI_HELD if held is None else held)
+    _, rows = emit_forward(p)
+    e = Emit()
+    bits = Pool([], [bit0])
+    for r in rows_rev:
+        rd = rows[r - 1]
+        ctl, n, A = rd.ctl, len(rd.dbits), rd.dbits
+        W = [REV_MAP.get(w, w) for w in rd.W]
+        assert not [d for d in A if d in p.inv], '這幾列的除數位不該是反相的'
+        c1 = held.pop(r)
+        busy = set(held.values()) | {c1}
+        free = [w for w in order if w not in busy]
+        outs = [t] + free[len(free) - (n - 2):] if n >= 2 else []
+        comp(e, ctl, W)
+        e.z_if(c1, rd.bits[0])
+        xall(e, W[1:])
+        wire = {1: c1}
+        for i in range(1, n):
+            wire[i + 1] = outs[i - 1]
+            r_step(e, wire[i], A[i], W[i], wire[i + 1], rd.bits[i - 1] if i >= 2 else None)
+        r_top(e, wire[n], W[n], W[n + 1], rd.bits[n - 1] if n >= 2 else None)
+        for i in reversed(range(1, n)):
+            r_unstep(e, wire[i], A[i], W[i], wire[i + 1], bits.take())
+        xall(e, W[1:])
+        mm, s, b_, xs, xt, ric = p.mux[r]
+        mux_in(e, ctl, p.ref, mm, s, b_, t, xs, xt, ric)
+        a, b, c = A[0], W[0], t
+        bit = bits.take()
+        e.cx(a, b); e.cx(c, b); e.cx(c, b); e.cx(c, a); e.cx(c, c1); e.hmr(c1, bit); e.cz_if(b, a, bit)
+        e.cx(c, a); e.cx(c, b)
+        uncomp(e, ctl, W)
+        mux_out(e, ctl, p.ref, mm, s, b_, t, bits.take(), xs, xt, ric)
+    return e.lines
+
+
 def main():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from simlib import load
@@ -301,6 +349,14 @@ def main():
     print(f'反算第 10..6 列 {len(mid)} 條（原 {b - a}），CCX {count(mid)}（原 {count(ops[a:b])}），逐字相同 = {mid == ops[a:b]}')
     if mid != ops[a:b]:
         for i, (x, y) in enumerate(zip(mid, ops[a:b])):
+            if x != y:
+                print('第一個不同：', a + i, repr(x), repr(y), ops[a + i - 4:a + i + 4])
+                break
+    hi = emit_reverse_hi()
+    a, b = REV_HI_RANGE
+    print(f'反算第 13..11 列 {len(hi)} 條（原 {b - a}），CCX {count(hi)}（原 {count(ops[a:b])}），逐字相同 = {hi == ops[a:b]}')
+    if hi != ops[a:b]:
+        for i, (x, y) in enumerate(zip(hi, ops[a:b])):
             if x != y:
                 print('第一個不同：', a + i, repr(x), repr(y), ops[a + i - 4:a + i + 4])
                 break
