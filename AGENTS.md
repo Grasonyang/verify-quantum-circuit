@@ -16,6 +16,11 @@ Issue 與 PR 開在 GitHub（私有 repo），透過 GitHub Project 檢視；AI 
 
 Single-context：根目錄 `GLOSSARY.md` 加 `docs/adr/`。見 `docs/agents/domain.md`。
 
+### Commander workflow
+
+指揮鏈（總指揮 → 主 Agent → 子 Agent）、每日 `exp/` branch 與合併條件、戰報格式。
+子 Agent 遇規格外問題或停損條件回報 `BLOCKED`。見 `docs/agents/commander-workflow.md`。
+
 ## 本機 GB10 安全規則
 
 gx10 是 GB10，CPU 與 GPU 共用同一塊記憶體：GPU 記憶體用光就等於整台機器記憶體用光，驅動會死鎖、只能硬重開。
