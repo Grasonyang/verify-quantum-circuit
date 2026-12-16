@@ -1,5 +1,8 @@
 # 開發總結：2026-12-15 ～ 2026-12-17
 
+> 這是 2026-12-17 的快照，不再更新。常駐進度以 `docs/progress.md` 為準；兩邊數字不一致時以 `docs/progress.md` 為準。
+> 4.3 節的 Gemini 方案已在 2026-12-17 結案（負面結果），見 `docs/progress.md` 的「負面紀錄」。
+
 Kaggle 比賽 `google-verifiable-quantum-circuit-compilation`（截止 2027-01-20）這三天的開發紀錄。
 每個數字都標了來源：**實測**是官方驗證程式或對全部輸入跑出來的；**模型**是自己寫的成本模型估的；**宣稱**是別人說的、我們沒驗過。
 
@@ -93,7 +96,7 @@ Kaggle 比賽 `google-verifiable-quantum-circuit-compilation`（截止 2027-01-2
 
 ### 4.3 Gemini 文章方案（查表＋置中二次多項式），12-17
 
-文章全文、圖表、思考路徑與文獻在根目錄 `gemini-invsqrt-article.md`。
+文章全文、圖表、思考路徑與文獻在 `docs/research/2026-12-17-gemini-invsqrt/article.md`。
 
 文章宣稱（解析模型，未經編譯器實測）：
 
@@ -184,7 +187,7 @@ Kaggle 比賽 `google-verifiable-quantum-circuit-compilation`（截止 2027-01-2
 
 | 方向 | 預估 | 狀態 |
 |---|---|---|
-| Gemini 方案蓋真電路（忠實版、精簡版） | 模型估遠高於 60,112 | 規格已備好，暫停 |
+| Gemini 方案蓋真電路（忠實版、精簡版） | 模型估遠高於 60,112 | 已結案（2026-12-17），不做 |
 | invsqrt 產生器做到 100%，並量排程那條小線索 | 0.1%～0.5% | 未做 |
 | dqi：d856 的頂層結構、不存進位的介面 | 各 ≤ +0.2 分 | 未做 |
 | 化學：帶結構的量化、loader 成對快取解法 | 各 ≤ +0.2 分 | 未做 |
@@ -205,7 +208,7 @@ Kaggle 比賽 `google-verifiable-quantum-circuit-compilation`（截止 2027-01-2
 | `docs/progress.md` | 白話進度總覽 |
 | `docs/research/2026-12-15-intel/` | 12-15 的情報與想法判定 |
 | `docs/research/2026-12-17-gemini-invsqrt/` | Gemini 文章的純文字與思考路徑 |
-| `gemini-invsqrt-article.md` | Gemini 文章完整版（含公式、表格、圖表截圖、附錄） |
+| `docs/research/2026-12-17-gemini-invsqrt/article.md` | Gemini 文章完整版（含公式、表格、圖表截圖、附錄） |
 | 分支 `official-baseline` | 主辦方的 16 個原始檔，單一提交 |
 
 ## 十一、提交紀錄（分支 `main-ai`）
