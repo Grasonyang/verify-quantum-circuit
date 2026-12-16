@@ -9,7 +9,7 @@
 提交資料夾的格式（與官方 metric 相同）：
   invsqrt.kmb|kmx、dqi.kmb|kmx、dfthcsos/angle_k_0..n-1.kmb|kmx、dfthcsos/submission.npz
 
-次數上限（使用者 2026-12-10 設定）：
+次數上限（使用者 2026-12-10 設定，2026-12-16 重新授權到比賽截止）：
   - 台灣時間每天最多 5 次（UPLOAD_RULE_UNTIL 之前有效，之後要使用者重新授權）
   - Kaggle 自己的上限：UTC 每天 5 次
   兩個都用 Kaggle 上的提交紀錄計數，所以使用者手動上傳的也會算進去。
@@ -34,7 +34,7 @@ UTC = dt.timezone.utc
 MAX_PER_TAIPEI_DAY = 5
 MAX_PER_UTC_DAY = 5
 # 使用者授權到這一天（台灣時間，含當天）；之後要使用者重新決定上限
-UPLOAD_RULE_UNTIL = dt.date(2026, 12, 13)
+UPLOAD_RULE_UNTIL = dt.date(2027, 1, 20)
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG = ROOT / "results" / "submissions.jsonl"
