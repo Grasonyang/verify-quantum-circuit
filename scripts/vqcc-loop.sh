@@ -7,6 +7,10 @@
 #   --dry-run         只印掃描結果與會執行的指令，不啟動 Claude CLI、不寫任何檔案
 #   --timeout <秒>    單張工單的執行上限（預設 2700 = 45 分鐘）
 #
+# 背景常駐啟動範例（在 repo 根目錄執行）：
+#   nohup scripts/vqcc-loop.sh --interval 300 >>logs/vqcc-loop/daemon.log 2>&1 &
+#   tmux new -d -s vqcc-loop 'scripts/vqcc-loop.sh --interval 300'
+#
 # 每一輪的步驟：
 #   1. 純本機掃描工單目錄的 .md frontmatter，找 type: work-order、owner: claude、
 #      status 為 queued（待執行）或 approved（總指揮核准、待合併）的工單。
@@ -16,7 +20,10 @@
 #      的 prompt 不同），完整輸出寫到 logs/vqcc-loop/<時間>-<工單>.log。
 #   4. claude 非正常退出、逾時、撿到 queued 的工單結束後仍是 queued、或撿到 approved 的工單
 #      結束後 owner 仍是 claude，都算一次失敗。
-#      同一張工單連續失敗 2 次就不再撿（工單內容有改動才會重新計數）。
+#      同一張工單連續失敗 2 次就不再撿。何時重新計數，依撿到時的 status 不同：
+#        queued：工單內容有改動（sha256 變了）就重新計數。
+#        approved：內容改動不會歸零（避免主 Agent 改寫內文卻沒改 owner 而無限重撿），
+#                  只有 owner 不再是 claude，或總指揮把 status 改回 queued，才會清零。
 #
 # 同一時間只會有一個實例：用 flock 鎖 /tmp/vqcc-loop.lock，搶不到鎖就直接退出。
 #
@@ -109,28 +116,51 @@ order_slug() { # <檔案> → 可當檔名用的工單代號
   basename "$1" .md | tr -c 'A-Za-z0-9._\n-' '_' | sed 's/^_*//; s/_*$//'
 }
 
-# ---- 失敗次數（檔案內容：<次數> <工單當時的 sha256>）----
+# ---- 失敗次數（檔案內容：<次數> <key>）----
+# key 由 fail_key 決定：queued 工單用當時的 sha256（內容改動就重計）；
+# approved 工單用固定字串 approved（內容改動不歸零，只有 owner 不再是 claude 或退回 queued 才清零）。
 
 fail_file() { printf '%s/fail/%s' "$STATE_DIR" "$(order_slug "$1")-$(printf '%s' "$1" | sha256sum | cut -c1-8)"; }
 order_hash() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
 
-fail_count() { # <檔案>；工單內容變了（有人改過）就從 0 算起
-  local f count hash
+fail_key() { # <檔案>；approved 印固定字串 approved，其他狀態印工單內容的 sha256
+  if [ "$(fm_field "$1" status)" = approved ]; then
+    echo approved
+  else
+    order_hash "$1"
+  fi
+}
+
+fail_count() { # <檔案>；key 變了就從 0 算起（queued：內容有改；approved：被改回 queued）
+  local f count key
   f=$(fail_file "$1")
   [ -f "$f" ] || { echo 0; return; }
-  read -r count hash <"$f" || true
-  if [ "$hash" = "$(order_hash "$1")" ] && is_pos_int "${count:-}"; then echo "$count"; else echo 0; fi
+  read -r count key <"$f" || true
+  if [ "$key" = "$(fail_key "$1")" ] && is_pos_int "${count:-}"; then echo "$count"; else echo 0; fi
 }
 
 record_failure() { # <檔案> → 印出新的次數
   local n
   n=$(($(fail_count "$1") + 1))
   mkdir -p "$STATE_DIR/fail"
-  printf '%s %s\n' "$n" "$(order_hash "$1")" >"$(fail_file "$1")"
+  printf '%s %s\n' "$n" "$(fail_key "$1")" >"$(fail_file "$1")"
   echo "$n"
 }
 
 clear_failure() { rm -f "$(fail_file "$1")"; }
+
+# 工單已不在待辦（例如 approved 工單的 owner 被改掉）時，清掉它留下的 approved 失敗紀錄。
+# queued 的紀錄不動：它綁 sha256，內容一改自然失效。
+clear_stale_approved() { # <檔案>
+  local f count key
+  f=$(fail_file "$1")
+  [ -f "$f" ] || return 0
+  read -r count key <"$f" || true
+  if [ "${key:-}" = approved ]; then
+    rm -f "$f"
+  fi
+  return 0
+}
 
 # ---- 執行一張工單 ----
 
@@ -250,7 +280,13 @@ run_order() { # <工單檔案>；回傳 0 成功、1 失敗
   if [ -n "$reason" ]; then
     n=$(record_failure "$file")
     log "錯誤：工單 $rel 失敗（第 $n 次）：$reason。工單狀態：${status:-<讀不到>}，owner：${owner:-<讀不到>}"
-    [ "$n" -ge "$MAX_FAILS" ] && log "警告：工單 $rel 已連續失敗 $n 次，之後不再撿這張單（改動工單內容後會重新計數）"
+    if [ "$n" -ge "$MAX_FAILS" ]; then
+      if [ "$picked" = approved ]; then
+        log "警告：工單 $rel 已連續失敗 $n 次，之後不再撿這張單（approved 工單改動內容不會重新計數，要把 owner 改掉或退回 queued 才會重計）"
+      else
+        log "警告：工單 $rel 已連續失敗 $n 次，之後不再撿這張單（改動工單內容後會重新計數）"
+      fi
+    fi
     return 1
   fi
 
@@ -273,7 +309,11 @@ run_round() { # 回傳 0：沒事或成功；1：工單執行失敗
 
   mapfile -d '' files < <(find "$ORDERS_DIR" -type f -name '*.md' -print0 | LC_ALL=C sort -z)
   for f in "${files[@]}"; do
-    is_pending_for_claude "$f" && queued+=("$f")
+    if is_pending_for_claude "$f"; then
+      queued+=("$f")
+    elif [ "$DRY_RUN" = 0 ]; then
+      clear_stale_approved "$f" # dry-run 不寫任何檔案，所以不清
+    fi
   done
 
   if [ ${#queued[@]} -eq 0 ]; then
