@@ -8,12 +8,14 @@
 #   --timeout <秒>    單張工單的執行上限（預設 2700 = 45 分鐘）
 #
 # 每一輪的步驟：
-#   1. 純本機掃描工單目錄的 .md frontmatter，找 type: work-order、status: queued、
-#      owner: claude 的工單。這一步不啟動 claude，不耗 token。
+#   1. 純本機掃描工單目錄的 .md frontmatter，找 type: work-order、owner: claude、
+#      status 為 queued（待執行）或 approved（總指揮核准、待合併）的工單。
+#      這一步不啟動 claude，不耗 token。
 #   2. 沒有符合的工單就結束這一輪。
-#   3. 有的話依路徑排序取最早的一張，切到 repo 後用 claude -p 執行，
-#      完整輸出寫到 logs/vqcc-loop/<時間>-<工單>.log。
-#   4. claude 非正常退出、逾時、或結束後工單仍是 queued，都算一次失敗。
+#   3. 有的話依路徑排序取最早的一張，切到 repo 後用 claude -p 執行（queued 與 approved
+#      的 prompt 不同），完整輸出寫到 logs/vqcc-loop/<時間>-<工單>.log。
+#   4. claude 非正常退出、逾時、撿到 queued 的工單結束後仍是 queued、或撿到 approved 的工單
+#      結束後 owner 仍是 claude，都算一次失敗。
 #      同一張工單連續失敗 2 次就不再撿（工單內容有改動才會重新計數）。
 #
 # 同一時間只會有一個實例：用 flock 鎖 /tmp/vqcc-loop.lock，搶不到鎖就直接退出。
@@ -95,9 +97,11 @@ fm_field() { # <檔案> <欄位>
     }' "$1" 2>/dev/null
 }
 
-is_queued_for_claude() { # <檔案>
+is_pending_for_claude() { # <檔案>；queued（待執行）或 approved（總指揮核准、待合併）都算
+  local status
+  status=$(fm_field "$1" status)
   [ "$(fm_field "$1" type)" = work-order ] &&
-    [ "$(fm_field "$1" status)" = queued ] &&
+    { [ "$status" = queued ] || [ "$status" = approved ]; } &&
     [ "$(fm_field "$1" owner)" = claude ]
 }
 
@@ -130,8 +134,28 @@ clear_failure() { rm -f "$(fail_file "$1")"; }
 
 # ---- 執行一張工單 ----
 
-build_prompt() { # <工單相對於 vqcc 專案的路徑>
-  cat <<EOF
+build_prompt() { # <工單相對於 vqcc 專案的路徑> <工單目前的 status：queued | approved>
+  if [ "$2" = approved ]; then
+    cat <<EOF
+你是 VQCC 無人值守 loop 的主 Agent，這是一次性的非互動執行，使用者不在線上，不要提問等待回覆。
+
+請處理 Basic Memory 專案 \`vqcc\` 的這張工單：\`$1\`
+
+步驟：
+1. 用 Basic Memory 工具讀取 \`vqcc\` 專案的 \`$PROTOCOL_NOTE\` 與上面這張工單，全程遵守該協定與本 repo 的 AGENTS.md。
+2. 確認工單：讀工單時記下 checksum；若 status 不是 approved 或 owner 不是 claude，
+   什麼都不要做，說明原因後直接結束。
+3. 檢查工單 frontmatter \`branch\` 指定的分支存在，在該分支上重跑驗證：
+   工單有寫驗收指令就照工單的驗收指令複驗，否則跑 \`scripts/verify.sh\`；親自跑，不沿用舊戰報的數字。
+4. 驗證通過就把該分支併回 \`main-ai\`；不要 git push、不要提交 Kaggle。
+5. 用 bm_edit 帶 checksum 更新工單：補寫合併 commit hash，並把 owner 改成 none（status 維持 approved）。
+6. 驗證失敗、合併衝突或遇到規格外問題：不要合併、不要強制覆蓋，把 status 改成 blocked、owner 改成 gemini，
+   在工單或戰報寫明原因與原始錯誤訊息（戰報寫進 \`vqcc\` 專案的 \`reports/\`，
+   要內嵌指令與原始輸出，不能只寫本機路徑）。
+無論結果如何，結束前工單的 owner 都不能還是 claude。
+EOF
+  else
+    cat <<EOF
 你是 VQCC 無人值守 loop 的主 Agent，這是一次性的非互動執行，使用者不在線上，不要提問等待回覆。
 
 請處理 Basic Memory 專案 \`vqcc\` 的這張工單：\`$1\`
@@ -146,9 +170,10 @@ build_prompt() { # <工單相對於 vqcc 專案的路徑>
    不能只寫本機檔案路徑（總指揮讀不到本機檔案）。
 5. 最後更新工單 frontmatter（同樣帶 checksum）：
    - 完成：status 改成 awaiting_review、owner 改成 gemini，並連結戰報。
-   - 做不下去：status 改成 blocked，在工單或戰報寫明原因與原始錯誤訊息。
+   - 做不下去：status 改成 blocked、同時 owner 改成 gemini，在工單或戰報寫明原因與原始錯誤訊息。
    無論結果如何，結束前工單都不能停在 queued 或 in_progress。
 EOF
+  fi
 }
 
 CHILD_PID=''
@@ -159,10 +184,11 @@ on_signal() {
 }
 
 run_order() { # <工單檔案>；回傳 0 成功、1 失敗
-  local file=$1 slug rel prompt log_file rc status n started
+  local file=$1 slug rel prompt log_file rc status owner n started picked
   slug=$(order_slug "$file")
   rel=orders/${file#"$ORDERS_DIR"/}
-  prompt=$(build_prompt "$rel")
+  picked=$(fm_field "$file" status) # 撿到時的狀態（queued 或 approved），決定 prompt 與結束檢查
+  prompt=$(build_prompt "$rel" "$picked")
   log_file=$LOG_DIR/$(date '+%Y%m%d-%H%M%S')-$slug.log
   [ -e "$log_file" ] && log_file=${log_file%.log}-$$.log # 同一秒內重跑時不要蓋掉前一份
 
@@ -174,6 +200,7 @@ run_order() { # <工單檔案>；回傳 0 成功、1 失敗
 
   if [ "$DRY_RUN" = 1 ]; then
     log "[dry-run] 會撿這張工單：$rel"
+    log "[dry-run] 工單狀態：$picked"
     log "[dry-run] 工作目錄：$REPO"
     log "[dry-run] log 檔：$log_file"
     local -a shown=("${cmd[@]}")
@@ -202,30 +229,33 @@ run_order() { # <工單檔案>；回傳 0 成功、1 失敗
   CHILD_PID=''
 
   status=$(fm_field "$file" status)
+  owner=$(fm_field "$file" owner)
   local reason=''
   if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
     reason="逾時（超過 ${TIMEOUT}s，已強制結束）"
   elif [ "$rc" != 0 ]; then
     reason="claude 非正常退出（exit $rc）"
-  elif [ "$status" = queued ]; then
+  elif [ "$picked" = queued ] && [ "$status" = queued ]; then
     reason="claude 正常結束但工單仍是 queued（沒有被認領）"
+  elif [ "$picked" = approved ] && [ "$owner" = claude ]; then
+    reason="claude 正常結束但 approved 工單的 owner 仍是 claude（沒有完成合併收尾）"
   fi
 
   {
     echo "# ---- 結束 ----"
-    echo "# 結束：$(date '+%F %T')　耗時：$(($(date +%s) - started))s　exit：$rc　工單狀態：${status:-<讀不到>}"
+    echo "# 結束：$(date '+%F %T')　耗時：$(($(date +%s) - started))s　exit：$rc　工單狀態：${status:-<讀不到>}　owner：${owner:-<讀不到>}"
     [ -n "$reason" ] && echo "# 失敗：$reason"
   } >>"$log_file"
 
   if [ -n "$reason" ]; then
     n=$(record_failure "$file")
-    log "錯誤：工單 $rel 失敗（第 $n 次）：$reason。工單狀態：${status:-<讀不到>}"
+    log "錯誤：工單 $rel 失敗（第 $n 次）：$reason。工單狀態：${status:-<讀不到>}，owner：${owner:-<讀不到>}"
     [ "$n" -ge "$MAX_FAILS" ] && log "警告：工單 $rel 已連續失敗 $n 次，之後不再撿這張單（改動工單內容後會重新計數）"
     return 1
   fi
 
   clear_failure "$file"
-  log "工單 $rel 執行完畢，目前狀態：$status"
+  log "工單 $rel 執行完畢，目前狀態：$status，owner：${owner:-<讀不到>}"
   [ "$status" = in_progress ] && log "警告：工單 $rel 還停在 in_progress，claude 沒有收尾，請人工確認"
   return 0
 }
@@ -243,7 +273,7 @@ run_round() { # 回傳 0：沒事或成功；1：工單執行失敗
 
   mapfile -d '' files < <(find "$ORDERS_DIR" -type f -name '*.md' -print0 | LC_ALL=C sort -z)
   for f in "${files[@]}"; do
-    is_queued_for_claude "$f" && queued+=("$f")
+    is_pending_for_claude "$f" && queued+=("$f")
   done
 
   if [ ${#queued[@]} -eq 0 ]; then
