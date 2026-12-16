@@ -1,0 +1,587 @@
+X {C-2}
+CX {C+0} {C-2}
+X {C-3}
+CX {C+0} {C-3}
+X {C-4}
+CX {C+0} {C-4}
+X {C-5}
+CX {C+0} {C-5}
+X {C-6}
+CX {C+0} {C-6}
+X {C-7}
+CX {C+0} {C-7}
+X {C-8}
+CX {C+0} {C-8}
+X {C-9}
+CX {C+0} {C-9}
+X {C-10}
+CX {C+0} {C-10}
+X {C+0}
+CX {C+1} {C+0}
+X {C-1}
+CX {C+1} {C-1}
+X {C-2}
+CX {C+1} {C-2}
+X {C-3}
+CX {C+1} {C-3}
+X {C-4}
+CX {C+1} {C-4}
+X {C-5}
+CX {C+1} {C-5}
+X {C-6}
+CX {C+1} {C-6}
+X {C-7}
+CX {C+1} {C-7}
+X {C-8}
+CX {C+1} {C-8}
+X {C-9}
+CX {C+1} {C-9}
+X {C-9}
+X {C-8}
+X {C-7}
+X {C-6}
+X {C-5}
+X {C-4}
+X {C-3}
+X {C-2}
+X {C-1}
+X {C+0}
+X {C-9}
+CX {Q15} {C-8}
+CX {C-9} {C-8}
+X {C-8}
+CX {Q15} {C-8}
+CX {C-9} {Q15}
+X {Q15}
+CCX {Q15} {C-8} {Q22}
+X {Q15}
+CX {C-9} {Q15}
+CX {Q15} {C-8}
+CX {C-9} {Q22}
+X {Q22}
+CX {Q16} {C-7}
+CX {Q22} {C-7}
+Z {Q22} if {F+0}
+CX {Q16} {C-7}
+CX {Q22} {Q16}
+CCX {Q16} {C-7} {Q34}
+CX {Q22} {Q16}
+CX {Q16} {C-7}
+CX {Q22} {Q34}
+CX {Q17} {C-6}
+CX {Q34} {C-6}
+Z {Q34} if {F+1}
+CX {C-9} {Q22}
+X {Q22}
+CX {Q15} {C-8}
+CX {C-9} {Q15}
+X {Q15}
+HMR {Q22} {B+0}
+CZ {Q15} {C-8} if {B+0}
+X {Q15}
+CX {C-9} {Q15}
+CX {Q15} {C-8}
+CX {Q17} {C-6}
+CX {Q34} {Q17}
+CCX {Q17} {C-6} {Q22}
+CX {Q34} {Q17}
+CX {Q17} {C-6}
+CX {Q34} {Q22}
+CX {Q18} {C-5}
+CX {Q22} {C-5}
+Z {Q22} if {F+2}
+CX {Q18} {C-5}
+CX {Q22} {Q18}
+CCX {Q18} {C-5} {Q27}
+CX {Q22} {Q18}
+CX {Q18} {C-5}
+CX {Q22} {Q27}
+CX {Q19} {C-4}
+CX {Q27} {C-4}
+Z {Q27} if {F+3}
+CX {Q34} {Q22}
+CX {Q17} {C-6}
+CX {Q34} {Q17}
+HMR {Q22} {B+1}
+CZ {Q17} {C-6} if {B+1}
+CX {Q34} {Q17}
+CX {Q17} {C-6}
+CX {Q19} {C-4}
+CX {Q27} {Q19}
+CCX {Q19} {C-4} {Q22}
+CX {Q27} {Q19}
+CX {Q19} {C-4}
+CX {Q27} {Q22}
+CX {Q20} {C-3}
+CX {Q22} {C-3}
+Z {Q22} if {F+4}
+HMR {Q34} {A+0}
+BIT_INVERT {A+1}
+BIT_INVERT {A+1} if {A+0}
+CX {Q20} {C-3}
+CX {Q22} {Q20}
+CCX {Q20} {C-3} {Q34} if {A+1}
+CX {Q22} {Q20}
+CX {Q20} {C-3}
+CX {Q22} {Q34} if {A+1}
+CX {Q21} {C-2} if {A+1}
+CX {Q34} {C-2} if {A+1}
+PUSH_CONDITION if {A+1}
+PUSH_CONDITION if {F+5}
+BIT_INVERT {A+2}
+POP_CONDITION
+POP_CONDITION
+Z {Q34} if {A+2}
+CX {Q27} {Q22} if {A+1}
+CX {Q19} {C-4}
+CX {Q27} {Q19}
+PUSH_CONDITION if {A+1}
+HMR {Q22} {A+3}
+CZ {Q19} {C-4} if {A+3}
+POP_CONDITION
+CX {Q27} {Q19}
+CX {Q19} {C-4}
+CX {Q21} {C-2}
+CX {Q34} {Q21}
+CCX {Q21} {C-2} {Q22} if {A+1}
+CX {Q34} {Q21}
+CX {Q21} {C-2}
+CX {Q34} {Q22} if {A+1}
+X {C-1} if {A+1}
+CX {Q22} {C-1} if {A+1}
+PUSH_CONDITION if {A+1}
+PUSH_CONDITION if {F+6}
+BIT_INVERT {A+4}
+POP_CONDITION
+POP_CONDITION
+Z {Q22} if {A+4}
+X {C-1}
+X {Q22}
+CCX {Q22} {C-1} {C+0} if {A+1}
+X {Q22}
+X {C-1}
+CX {Q22} {C+0} if {A+1}
+CX {Q34} {Q22} if {A+1}
+CX {Q21} {C-2}
+CX {Q34} {Q21}
+PUSH_CONDITION if {A+1}
+HMR {Q22} {A+5}
+CZ {Q21} {C-2} if {A+5}
+POP_CONDITION
+CX {Q34} {Q21}
+CX {Q21} {C-2}
+HMR {Q34} {A+6} if {A+1}
+PUSH_CONDITION if {A+1}
+BIT_INVERT {A+7}
+BIT_INVERT {A+7} if {A+6}
+POP_CONDITION
+PUSH_CONDITION if {A+1}
+PUSH_CONDITION if {A+6}
+BIT_INVERT {A+8}
+POP_CONDITION
+POP_CONDITION
+HMR {Q27} {A+9} if {A+7}
+PUSH_CONDITION if {A+7}
+BIT_INVERT {A+10}
+BIT_INVERT {A+10} if {A+9}
+POP_CONDITION
+PUSH_CONDITION if {A+7}
+PUSH_CONDITION if {A+9}
+BIT_INVERT {A+11}
+POP_CONDITION
+POP_CONDITION
+CX {Q15} {C-8}
+CX {C-9} {Q15}
+X {Q15}
+CCX {Q15} {C-8} {Q22} if {A+11}
+X {Q15}
+CX {C-9} {Q15}
+CX {Q15} {C-8}
+CX {C-9} {Q22} if {A+11}
+X {Q22} if {A+11}
+CX {Q16} {C-7}
+CX {Q22} {Q16}
+CCX {Q16} {C-7} {Q34} if {A+11}
+CX {Q22} {Q16}
+CX {Q16} {C-7}
+CX {Q22} {Q34} if {A+11}
+CX {Q17} {C-6}
+CX {Q34} {Q17}
+CCX {Q17} {C-6} {Q27} if {A+11}
+CX {Q34} {Q17}
+CX {Q17} {C-6}
+CX {Q34} {Q27} if {A+11}
+Z {Q27} if {A+11}
+CX {Q18} {C-5}
+CX {Q27} {Q18}
+CZ {Q18} {C-5} if {A+11}
+CX {Q27} {Q18}
+CX {Q18} {C-5}
+CX {Q34} {Q27} if {A+11}
+CX {Q17} {C-6}
+CX {Q34} {Q17}
+PUSH_CONDITION if {A+11}
+HMR {Q27} {A+12}
+CZ {Q17} {C-6} if {A+12}
+POP_CONDITION
+CX {Q34} {Q17}
+CX {Q17} {C-6}
+CX {Q22} {Q34} if {A+11}
+CX {Q16} {C-7}
+CX {Q22} {Q16}
+PUSH_CONDITION if {A+11}
+HMR {Q34} {A+13}
+CZ {Q16} {C-7} if {A+13}
+POP_CONDITION
+CX {Q22} {Q16}
+CX {Q16} {C-7}
+CX {C-9} {Q22} if {A+11}
+X {Q22} if {A+11}
+CX {Q15} {C-8}
+CX {C-9} {Q15}
+X {Q15}
+PUSH_CONDITION if {A+11}
+HMR {Q22} {A+14}
+CZ {Q15} {C-8} if {A+14}
+POP_CONDITION
+X {Q15}
+CX {C-9} {Q15}
+CX {Q15} {C-8}
+CX {Q19} {C-4}
+CX {Q27} {Q19}
+CCX {Q19} {C-4} {Q22} if {A+8}
+CX {Q27} {Q19}
+CX {Q19} {C-4}
+CX {Q27} {Q22} if {A+8}
+Z {Q22} if {A+8}
+CX {Q20} {C-3}
+CX {Q22} {Q20}
+CZ {Q20} {C-3} if {A+8}
+CX {Q22} {Q20}
+CX {Q20} {C-3}
+CX {Q27} {Q22} if {A+8}
+CX {Q19} {C-4}
+CX {Q27} {Q19}
+PUSH_CONDITION if {A+8}
+HMR {Q22} {A+15}
+CZ {Q19} {C-4} if {A+15}
+POP_CONDITION
+CX {Q27} {Q19}
+CX {Q19} {C-4}
+HMR {Q27} {A+16} if {A+8}
+PUSH_CONDITION if {A+8}
+BIT_INVERT {A+17}
+BIT_INVERT {A+17} if {A+16}
+POP_CONDITION
+PUSH_CONDITION if {A+8}
+PUSH_CONDITION if {A+16}
+BIT_INVERT {A+18}
+POP_CONDITION
+POP_CONDITION
+CX {Q15} {C-8}
+CX {C-9} {Q15}
+X {Q15}
+CCX {Q15} {C-8} {Q22} if {A+18}
+X {Q15}
+CX {C-9} {Q15}
+CX {Q15} {C-8}
+CX {C-9} {Q22} if {A+18}
+X {Q22} if {A+18}
+CX {Q16} {C-7}
+CX {Q22} {Q16}
+CCX {Q16} {C-7} {Q34} if {A+18}
+CX {Q22} {Q16}
+CX {Q16} {C-7}
+CX {Q22} {Q34} if {A+18}
+CX {Q17} {C-6}
+CX {Q34} {Q17}
+CCX {Q17} {C-6} {Q27} if {A+18}
+CX {Q34} {Q17}
+CX {Q17} {C-6}
+CX {Q34} {Q27} if {A+18}
+Z {Q27} if {A+18}
+CX {Q18} {C-5}
+CX {Q27} {Q18}
+CZ {Q18} {C-5} if {A+18}
+CX {Q27} {Q18}
+CX {Q18} {C-5}
+CX {Q34} {Q27} if {A+18}
+CX {Q17} {C-6}
+CX {Q34} {Q17}
+PUSH_CONDITION if {A+18}
+HMR {Q27} {A+19}
+CZ {Q17} {C-6} if {A+19}
+POP_CONDITION
+CX {Q34} {Q17}
+CX {Q17} {C-6}
+CX {Q22} {Q34} if {A+18}
+CX {Q16} {C-7}
+CX {Q22} {Q16}
+PUSH_CONDITION if {A+18}
+HMR {Q34} {A+20}
+CZ {Q16} {C-7} if {A+20}
+POP_CONDITION
+CX {Q22} {Q16}
+CX {Q16} {C-7}
+CX {C-9} {Q22} if {A+18}
+X {Q22} if {A+18}
+CX {Q15} {C-8}
+CX {C-9} {Q15}
+X {Q15}
+PUSH_CONDITION if {A+18}
+HMR {Q22} {A+21}
+CZ {Q15} {C-8} if {A+21}
+POP_CONDITION
+X {Q15}
+CX {C-9} {Q15}
+CX {Q15} {C-8}
+CX {Q20} {C-3}
+CX {Q22} {Q20}
+CCX {Q20} {C-3} {Q34} if {A+0}
+CX {Q22} {Q20}
+CX {Q20} {C-3}
+CX {Q22} {Q34} if {A+0}
+CX {Q21} {C-2} if {A+0}
+CX {Q34} {C-2} if {A+0}
+PUSH_CONDITION if {A+0}
+PUSH_CONDITION if {F+5}
+BIT_INVERT {A+22}
+POP_CONDITION
+POP_CONDITION
+Z {Q34} if {A+22}
+CX {Q27} {Q22} if {A+0}
+CX {Q19} {C-4}
+CX {Q27} {Q19}
+PUSH_CONDITION if {A+0}
+HMR {Q22} {A+23}
+CZ {Q19} {C-4} if {A+23}
+POP_CONDITION
+CX {Q27} {Q19}
+CX {Q19} {C-4}
+CX {Q21} {C-2}
+CX {Q34} {Q21}
+CCX {Q21} {C-2} {Q22} if {A+0}
+CX {Q34} {Q21}
+CX {Q21} {C-2}
+CX {Q34} {Q22} if {A+0}
+X {C-1} if {A+0}
+CX {Q22} {C-1} if {A+0}
+PUSH_CONDITION if {A+0}
+PUSH_CONDITION if {F+6}
+BIT_INVERT {A+24}
+POP_CONDITION
+POP_CONDITION
+Z {Q22} if {A+24}
+X {C-1}
+X {Q22}
+CCX {Q22} {C-1} {C+0} if {A+0}
+X {Q22}
+X {C-1}
+CX {Q22} {C+0} if {A+0}
+CX {Q34} {Q22} if {A+0}
+CX {Q21} {C-2}
+CX {Q34} {Q21}
+PUSH_CONDITION if {A+0}
+HMR {Q22} {A+25}
+CZ {Q21} {C-2} if {A+25}
+POP_CONDITION
+CX {Q34} {Q21}
+CX {Q21} {C-2}
+CX {Q15} {C-8}
+CX {C-9} {Q15}
+X {Q15}
+CCX {Q15} {C-8} {Q22} if {A+0}
+X {Q15}
+CX {C-9} {Q15}
+CX {Q15} {C-8}
+CX {C-9} {Q22} if {A+0}
+X {Q22} if {A+0}
+Z {Q22} if {A+0}
+CX {Q16} {C-7}
+CX {Q22} {Q16}
+CZ {Q16} {C-7} if {A+0}
+CX {Q22} {Q16}
+CX {Q16} {C-7}
+HMR {Q34} {A+26} if {A+0}
+PUSH_CONDITION if {A+0}
+BIT_INVERT {A+27}
+BIT_INVERT {A+27} if {A+26}
+POP_CONDITION
+PUSH_CONDITION if {A+0}
+PUSH_CONDITION if {A+26}
+BIT_INVERT {A+28}
+POP_CONDITION
+POP_CONDITION
+HMR {Q27} {A+29} if {A+27}
+PUSH_CONDITION if {A+27}
+BIT_INVERT {A+30}
+BIT_INVERT {A+30} if {A+29}
+POP_CONDITION
+PUSH_CONDITION if {A+27}
+PUSH_CONDITION if {A+29}
+BIT_INVERT {A+31}
+POP_CONDITION
+POP_CONDITION
+CX {C-9} {Q22} if {A+30}
+X {Q22} if {A+30}
+CX {Q15} {C-8}
+CX {C-9} {Q15}
+X {Q15}
+PUSH_CONDITION if {A+30}
+HMR {Q22} {A+32}
+CZ {Q15} {C-8} if {A+32}
+POP_CONDITION
+X {Q15}
+CX {C-9} {Q15}
+CX {Q15} {C-8}
+CX {Q16} {C-7}
+CX {Q22} {Q16}
+CCX {Q16} {C-7} {Q34} if {A+31}
+CX {Q22} {Q16}
+CX {Q16} {C-7}
+CX {Q22} {Q34} if {A+31}
+CX {Q17} {C-6}
+CX {Q34} {Q17}
+CCX {Q17} {C-6} {Q27} if {A+31}
+CX {Q34} {Q17}
+CX {Q17} {C-6}
+CX {Q34} {Q27} if {A+31}
+Z {Q27} if {A+31}
+CX {Q18} {C-5}
+CX {Q27} {Q18}
+CZ {Q18} {C-5} if {A+31}
+CX {Q27} {Q18}
+CX {Q18} {C-5}
+CX {Q34} {Q27} if {A+31}
+CX {Q17} {C-6}
+CX {Q34} {Q17}
+PUSH_CONDITION if {A+31}
+HMR {Q27} {A+33}
+CZ {Q17} {C-6} if {A+33}
+POP_CONDITION
+CX {Q34} {Q17}
+CX {Q17} {C-6}
+CX {Q22} {Q34} if {A+31}
+CX {Q16} {C-7}
+CX {Q22} {Q16}
+PUSH_CONDITION if {A+31}
+HMR {Q34} {A+34}
+CZ {Q16} {C-7} if {A+34}
+POP_CONDITION
+CX {Q22} {Q16}
+CX {Q16} {C-7}
+CX {C-9} {Q22} if {A+31}
+X {Q22} if {A+31}
+CX {Q15} {C-8}
+CX {C-9} {Q15}
+X {Q15}
+PUSH_CONDITION if {A+31}
+HMR {Q22} {A+35}
+CZ {Q15} {C-8} if {A+35}
+POP_CONDITION
+X {Q15}
+CX {C-9} {Q15}
+CX {Q15} {C-8}
+CX {Q19} {C-4}
+CX {Q27} {Q19}
+CCX {Q19} {C-4} {Q34} if {A+28}
+CX {Q27} {Q19}
+CX {Q19} {C-4}
+CX {Q27} {Q34} if {A+28}
+Z {Q34} if {A+28}
+CX {Q20} {C-3}
+CX {Q34} {Q20}
+CZ {Q20} {C-3} if {A+28}
+CX {Q34} {Q20}
+CX {Q20} {C-3}
+CX {Q27} {Q34} if {A+28}
+CX {Q19} {C-4}
+CX {Q27} {Q19}
+PUSH_CONDITION if {A+28}
+HMR {Q34} {A+36}
+CZ {Q19} {C-4} if {A+36}
+POP_CONDITION
+CX {Q27} {Q19}
+CX {Q19} {C-4}
+HMR {Q27} {A+37} if {A+28}
+PUSH_CONDITION if {A+28}
+BIT_INVERT {A+38}
+BIT_INVERT {A+38} if {A+37}
+POP_CONDITION
+PUSH_CONDITION if {A+28}
+PUSH_CONDITION if {A+37}
+BIT_INVERT {A+39}
+POP_CONDITION
+POP_CONDITION
+CX {C-9} {Q22} if {A+38}
+X {Q22} if {A+38}
+CX {Q15} {C-8}
+CX {C-9} {Q15}
+X {Q15}
+PUSH_CONDITION if {A+38}
+HMR {Q22} {A+40}
+CZ {Q15} {C-8} if {A+40}
+POP_CONDITION
+X {Q15}
+CX {C-9} {Q15}
+CX {Q15} {C-8}
+CX {Q16} {C-7}
+CX {Q22} {Q16}
+CCX {Q16} {C-7} {Q34} if {A+39}
+CX {Q22} {Q16}
+CX {Q16} {C-7}
+CX {Q22} {Q34} if {A+39}
+CX {Q17} {C-6}
+CX {Q34} {Q17}
+CCX {Q17} {C-6} {Q27} if {A+39}
+CX {Q34} {Q17}
+CX {Q17} {C-6}
+CX {Q34} {Q27} if {A+39}
+Z {Q27} if {A+39}
+CX {Q18} {C-5}
+CX {Q27} {Q18}
+CZ {Q18} {C-5} if {A+39}
+CX {Q27} {Q18}
+CX {Q18} {C-5}
+CX {Q34} {Q27} if {A+39}
+CX {Q17} {C-6}
+CX {Q34} {Q17}
+PUSH_CONDITION if {A+39}
+HMR {Q27} {A+41}
+CZ {Q17} {C-6} if {A+41}
+POP_CONDITION
+CX {Q34} {Q17}
+CX {Q17} {C-6}
+CX {Q22} {Q34} if {A+39}
+CX {Q16} {C-7}
+CX {Q22} {Q16}
+PUSH_CONDITION if {A+39}
+HMR {Q34} {A+42}
+CZ {Q16} {C-7} if {A+42}
+POP_CONDITION
+CX {Q22} {Q16}
+CX {Q16} {C-7}
+CX {C-9} {Q22} if {A+39}
+X {Q22} if {A+39}
+CX {Q15} {C-8}
+CX {C-9} {Q15}
+X {Q15}
+PUSH_CONDITION if {A+39}
+HMR {Q22} {A+43}
+CZ {Q15} {C-8} if {A+43}
+POP_CONDITION
+X {Q15}
+CX {C-9} {Q15}
+CX {Q15} {C-8}
+X {C-9}
+X {C-8}
+X {C-7}
+X {C-6}
+X {C-5}
+X {C-4}
+X {C-3}
+X {C-2}
+X {C-1}
+X {C+0}
+X {C+0}
+CX {C+1} {C+0}
