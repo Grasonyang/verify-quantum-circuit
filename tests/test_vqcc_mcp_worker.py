@@ -262,6 +262,82 @@ def test_job_cmd_default_not_from_env(env, monkeypatch):
     assert w.job_cmd == [str(env["repo"] / "scripts" / "vqcc-loop.sh"), "--once"]
 
 
+# ------------------------------------------------- --order 指令列（WO-003）
+
+
+def _fake_loop(env, body: str) -> Path:
+    """在 tmp repo 裡放一支假的 scripts/vqcc-loop.sh，讓預設指令走真實的 exec 路徑。"""
+    script = env["repo"] / "scripts" / "vqcc-loop.sh"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text("#!/usr/bin/env bash\n" + body)
+    script.chmod(0o755)
+    return script
+
+
+def test_default_cmd_builds_once_order_argv(env):
+    w = make_worker(env)
+    cmd = w._build_cmd("WO-001")
+    assert isinstance(cmd, list)
+    assert cmd == [str(env["repo"] / "scripts" / "vqcc-loop.sh"), "--once", "--order", "WO-001"]
+    # job_cmd 本身不被改動（不累積 --order）
+    assert w.job_cmd == [str(env["repo"] / "scripts" / "vqcc-loop.sh"), "--once"]
+    assert w._build_cmd("WO-002")[-2:] == ["--order", "WO-002"]
+
+
+def test_default_cmd_actual_argv_passed_to_loop(env):
+    _fake_loop(env, 'printf "ARG<%s>\\n" "$@"\n')
+    w = make_worker(env)  # 預設指令
+    add_job(env, order_id="WO-001")
+    assert w.run_next_job() is True
+    row = get_job(env, JOB_A)
+    assert row["status"] == "succeeded" and row["exit_code"] == 0
+    assert row["log_tail"].splitlines() == ["ARG<--once>", "ARG<--order>", "ARG<WO-001>"]
+
+
+def test_custom_cmd_also_gets_order_argv(env):
+    w = make_worker(env, py("import sys; print(sys.argv[1:])"))
+    add_job(env, order_id="WO-002")
+    w.run_next_job()
+    assert "['--order', 'WO-002']" in get_job(env, JOB_A)["log_tail"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["WO-1", "wo-001", "WO-0001", "WO-001\n", "WO-001 --x", "--order", "", "../WO-001", None, 5],
+)
+def test_build_cmd_rejects_invalid_order_id(env, bad):
+    w = make_worker(env)
+    with pytest.raises(ValueError):
+        w._build_cmd(bad)
+
+
+@pytest.mark.parametrize("bad", ["WO-001; id", "WO-1", "$(id)", "WO-001\n"])
+def test_execute_job_with_invalid_order_never_reaches_cmd(env, bad):
+    """即使繞過 run_next_job 的第一道校驗，_execute_job 也不會把壞 order_id 放進指令列。"""
+    sentinel = env["tmp"] / "sentinel"
+    w = make_worker(env, py(f"open({str(sentinel)!r}, 'w').write('ran')"))
+    add_job(env, order_id="WO-001", status="running")  # _finish_job 只收尾 running 的 job
+    w._execute_job(JOB_A, bad, str(env["logs"] / f"{JOB_A}.log"))
+    row = get_job(env, JOB_A)
+    assert row["status"] == "failed" and row["exit_code"] == 64
+    assert "order_id" in row["log_tail"]
+    assert not sentinel.exists()
+    assert not env["logs"].exists() or list(env["logs"].iterdir()) == []
+
+
+@pytest.mark.parametrize("code", [1, 2, 75])
+def test_loop_nonzero_exit_marks_job_failed(env, code):
+    """vqcc-loop.sh 帶 --order 時的 1（執行失敗）、2（找不到／不在待辦／達失敗上限）、75（搶不到鎖）。"""
+    _fake_loop(env, f'echo "loop says no"\nexit {code}\n')
+    w = make_worker(env)
+    add_job(env, order_id="WO-001")
+    assert w.run_next_job() is True
+    row = get_job(env, JOB_A)
+    assert row["status"] == "failed"
+    assert row["exit_code"] == code
+    assert "loop says no" in row["log_tail"]
+
+
 # ------------------------------------------------------------------ diffs
 
 
