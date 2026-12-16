@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Basic Memory 工單自動輪詢：定時看 vqcc 專案有沒有派給 Claude 的工單，有才喚醒 Claude CLI。
 #
-# 用法：scripts/vqcc-loop.sh [--once] [--interval <秒>] [--dry-run] [--timeout <秒>]
+# 用法：scripts/vqcc-loop.sh [--once] [--interval <秒>] [--dry-run] [--timeout <秒>] [--order <WO-NNN>]
 #   --once            只跑一輪就退出（測試、cron、systemd timer 用）
 #   --interval <秒>   持續迴圈模式，兩輪之間的間隔（預設 300）
 #   --dry-run         只印掃描結果與會執行的指令，不啟動 Claude CLI、不寫任何檔案
 #   --timeout <秒>    單張工單的執行上限（預設 2700 = 45 分鐘）
+#   --order <WO-NNN>  只處理指定編號的那一張待辦工單（編號須符合 ^WO-[0-9]{3}$），其他工單一律不碰；
+#                     隱含單輪語意（沒帶 --once 也只跑一輪）。符合條件：檔名是 <WO-NNN>.md 或以
+#                     <WO-NNN>- 開頭的 .md，或 frontmatter 的 order_id 等於 <WO-NNN>；且仍是待辦狀態
 #
 # 背景常駐啟動範例（在 repo 根目錄執行）：
 #   nohup scripts/vqcc-loop.sh --interval 300 >>logs/vqcc-loop/daemon.log 2>&1 &
@@ -38,8 +41,12 @@
 #   VQCC_PERMISSION_MODE  權限模式（預設 auto）
 #   VQCC_OUTPUT_FORMAT    claude 輸出格式 text | json | stream-json（預設 text）
 #
-# 結束碼：0 正常（含「沒有待辦工單」與「已有實例在跑」）；1 這一輪工單執行失敗（僅 --once）；
-#         64 參數錯誤；69 找不到必要指令。
+# 結束碼：0 正常（含「沒有待辦工單」；不帶 --order 時「已有實例在跑」也是 0）；
+#         1 這一輪工單執行失敗（僅 --once 或 --order）；
+#         2 帶 --order 但目標工單找不到、不在待辦狀態（status 不是 queued／approved 或 owner 不是 claude）、
+#           或已達失敗上限被跳過；
+#         64 參數錯誤（含 --order 缺值或格式不符）；69 找不到必要指令；
+#         75 帶 --order 但搶不到鎖（已有實例在跑，呼叫端可稍後重試）。
 set -u
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -58,8 +65,9 @@ ONCE=0
 DRY_RUN=0
 INTERVAL=300
 TIMEOUT=2700
+ORDER='' # --order 指定的工單編號；空字串代表不限定，維持原本「撿最早一張」的行為
 
-usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; }
 log() { printf '[%s] %s\n' "$(date '+%F %T')" "$*"; }
 is_pos_int() { case $1 in '' | *[!0-9]* | 0*) return 1 ;; *) return 0 ;; esac; }
 
@@ -73,6 +81,15 @@ while [ $# -gt 0 ]; do
         exit 64
       fi
       if [ "$1" = --interval ]; then INTERVAL=$2; else TIMEOUT=$2; fi
+      shift
+      ;;
+    --order)
+      if [ $# -lt 2 ] || ! [[ $2 =~ ^WO-[0-9]{3}$ ]]; then
+        echo "--order 需要一個格式為 WO-NNN（三位數字）的工單編號" >&2
+        exit 64
+      fi
+      ORDER=$2
+      ONCE=1 # --order 隱含單輪語意
       shift
       ;;
     -h | --help) usage; exit 0 ;;
@@ -110,6 +127,15 @@ is_pending_for_claude() { # <檔案>；queued（待執行）或 approved（總�
   [ "$(fm_field "$1" type)" = work-order ] &&
     { [ "$status" = queued ] || [ "$status" = approved ]; } &&
     [ "$(fm_field "$1" owner)" = claude ]
+}
+
+# 該檔是否屬於 --order 指定的工單：檔名是 <ORDER>.md 或以 <ORDER>- 開頭的 .md，或 frontmatter order_id 等於 <ORDER>。
+matches_order() { # <檔案>
+  local base
+  base=$(basename "$1")
+  [ "$base" = "$ORDER.md" ] && return 0
+  case $base in "$ORDER"-*.md) return 0 ;; esac
+  [ "$(fm_field "$1" order_id)" = "$ORDER" ]
 }
 
 order_slug() { # <檔案> → 可當檔名用的工單代號
@@ -298,16 +324,33 @@ run_order() { # <工單檔案>；回傳 0 成功、1 失敗
 
 # ---- 一輪 ----
 
-run_round() { # 回傳 0：沒事或成功；1：工單執行失敗
+run_round() { # 回傳 0：沒事或成功；1：工單執行失敗；2：（僅 --order）目標工單找不到、不在待辦或已達失敗上限
   local -a files=() queued=()
-  local f n
+  local f n scanned
 
   if [ ! -d "$ORDERS_DIR" ]; then
+    if [ -n "$ORDER" ]; then
+      log "錯誤：工單目錄不存在（$ORDERS_DIR），找不到指定的工單 $ORDER"
+      return 2
+    fi
     log "工單目錄不存在（$ORDERS_DIR），視為沒有待辦工單"
     return 0
   fi
 
   mapfile -d '' files < <(find "$ORDERS_DIR" -type f -name '*.md' -print0 | LC_ALL=C sort -z)
+  scanned=${#files[@]}
+  if [ -n "$ORDER" ]; then
+    # 只留下屬於指定工單的檔案，其他工單一律不碰（包含不清它們的失敗紀錄）
+    local -a matched=()
+    for f in "${files[@]}"; do
+      matches_order "$f" && matched+=("$f")
+    done
+    files=("${matched[@]}")
+    if [ ${#files[@]} -eq 0 ]; then
+      log "錯誤：找不到指定的工單 $ORDER（掃描 $scanned 個 .md，沒有檔名或 order_id 符合的）"
+      return 2
+    fi
+  fi
   for f in "${files[@]}"; do
     if is_pending_for_claude "$f"; then
       queued+=("$f")
@@ -317,10 +360,14 @@ run_round() { # 回傳 0：沒事或成功；1：工單執行失敗
   done
 
   if [ ${#queued[@]} -eq 0 ]; then
+    if [ -n "$ORDER" ]; then
+      log "錯誤：工單 $ORDER 不在待辦狀態（需要 type: work-order、owner: claude、status 為 queued 或 approved），符合編號的檔案：${files[*]#"$ORDERS_DIR"/}"
+      return 2
+    fi
     log "沒有待辦工單（掃描 ${#files[@]} 個 .md）"
     return 0
   fi
-  log "找到 ${#queued[@]} 張待辦工單（掃描 ${#files[@]} 個 .md）"
+  log "找到 ${#queued[@]} 張待辦工單（掃描 $scanned 個 .md）"
 
   for f in "${queued[@]}"; do
     n=$(fail_count "$f")
@@ -333,6 +380,7 @@ run_round() { # 回傳 0：沒事或成功；1：工單執行失敗
   done
 
   log "待辦工單都已達失敗上限，這一輪不啟動 claude"
+  [ -n "$ORDER" ] && return 2
   return 0
 }
 
@@ -342,6 +390,7 @@ if [ "$DRY_RUN" = 0 ]; then
   exec 9>"$LOCK"
   if ! flock -n 9; then
     log "已有另一個 vqcc-loop 在執行（$LOCK），這次不啟動"
+    [ -n "$ORDER" ] && exit 75 # 指定工單時讓呼叫端知道沒跑成，可稍後重試
     exit 0
   fi
 fi

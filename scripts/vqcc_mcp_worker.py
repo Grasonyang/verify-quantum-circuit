@@ -9,7 +9,10 @@
   - DB 裡的任何字串都視為不可信輸入。閘道雖然會校驗，worker 仍自己再校驗一次。
   - 所有 subprocess 都用參數陣列，不經過 shell。
   - 派工的指令 (job_cmd) 只由建構參數決定，不吃環境變數、不吃 DB 內容，CLI 也沒有覆寫旗標。
-    order_id 不放進指令列，只以環境變數 VQCC_MCP_JOB_ID / VQCC_MCP_ORDER_ID 傳給子行程當紀錄。
+    order_id 經 ORDER_ID_RE 二次校驗後，以參數陣列的獨立元素 `--order <order_id>` 附加在指令尾端
+    （預設指令實際執行 `scripts/vqcc-loop.sh --once --order WO-NNN`，讓 loop 只撿這一張單）；
+    同時仍以環境變數 VQCC_MCP_JOB_ID / VQCC_MCP_ORDER_ID 傳給子行程當紀錄。
+    自訂指令（建構參數 job_cmd，測試用 mock）同樣會被附加 `--order <order_id>`。
   - diff 請求只做唯讀的 git 指令（rev-parse、diff），分支名一律用完整 refs/heads/ 前綴。
 
 用法：
@@ -28,7 +31,9 @@
   結束信號：SIGTERM / SIGINT 會終止正在跑的 job（標 failed、exit_code 143）後乾淨退出。
 
   job 的 exit_code 約定：0 成功；64 DB 內容未通過 worker 重新校驗；70 worker 重啟時發現殘留；
-  124 逾時；127 指令無法啟動；143 worker 被終止；其餘為 job_cmd 自己的結束碼。
+  124 逾時；127 指令無法啟動；143 worker 被終止；其餘為 job_cmd 自己的結束碼
+  （vqcc-loop.sh 帶 --order 時：1 工單執行失敗、2 找不到／不在待辦／已達失敗上限、75 搶不到鎖；
+  非 0 一律標 failed）。
 
 啟動範例 A：systemd user unit（~/.config/systemd/user/vqcc-mcp-worker.service）
     [Unit]
@@ -278,7 +283,22 @@ class Worker:
             pass
         proc.wait()
 
+    def _build_cmd(self, order_id: str) -> list[str]:
+        """組出實際執行的指令：job_cmd 後面附加 `--order <order_id>`（參數陣列，不經 shell）。
+
+        order_id 在這裡再用 ORDER_ID_RE.fullmatch 校驗一次，不合法就丟 ValueError，
+        絕不會進到指令列。
+        """
+        if not (isinstance(order_id, str) and ORDER_ID_RE.fullmatch(order_id)):
+            raise ValueError("order_id 格式不合法")
+        return [*self.job_cmd, "--order", order_id]
+
     def _execute_job(self, job_id: str, order_id: str, log_path: str) -> None:
+        try:
+            cmd = self._build_cmd(order_id)
+        except ValueError:
+            self._finish_job(job_id, "failed", EXIT_BAD_INPUT, "order_id 格式不合法，拒絕執行")
+            return
         env = os.environ.copy()
         env["VQCC_MCP_JOB_ID"] = job_id
         env["VQCC_MCP_ORDER_ID"] = order_id
@@ -291,7 +311,7 @@ class Worker:
             )
             with os.fdopen(fd, "wb") as log_file:
                 proc = subprocess.Popen(
-                    self.job_cmd,
+                    cmd,
                     cwd=self.repo,
                     stdin=subprocess.DEVNULL,
                     stdout=log_file,
