@@ -18,7 +18,7 @@ Project 欄位：Status（Todo / In Progress / Done）、Task、票種、Δscore
 
 - 拆票照 mattpocock `to-tickets` 的流程：垂直切片、每張票一個全新 context 做得完、Blocked by 只寫真正的前置條件。阻擋關係用 GitHub 原生的 blocked-by 連結；Project 的 Parent issue 與 Sub-issues progress 欄位可用。
 - 票裡不寫檔案路徑或程式碼片段（容易過時），除非是決定本身。
-- 一張票一個 PR，base 是 `main-ai`，PR 描述寫官方驗證的分數與 salt。`main-ai` 的合併由 agent 決定；使用者再從 `main-ai` cherry-pick 到 `main`。
+- 一張票一個 PR，base 是 `main-ai`，PR 描述寫官方驗證的分數與 salt。`main-ai` 的合併要總指揮審核通過（見 `docs/agents/commander-workflow.md`）；使用者再從 `main-ai` cherry-pick 到 `main`。
 - `main-ai` 不是預設分支，PR 內文的 `Closes #N` 不會自動關票：合併後手動 `gh issue close N --comment ...`。
 - 每個 commit 只做一件事，方便單獨 cherry-pick。
 
