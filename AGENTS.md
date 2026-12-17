@@ -1,7 +1,7 @@
 # AGENTS.md
 
 本檔只記錄 `verify-quantum-circuit` 的長期開發規則；名詞以 `GLOSSARY.md` 為準。
-指揮鏈與資源規則的依據是 Basic Memory `vqcc` 專案的 `decisions/無人值守指揮鏈與派工協定`（2026-12-17）；本檔與該決策不一致時，回報總指揮，不自行解讀。
+指揮鏈與資源規則的依據是 Basic Memory `vqcc` 專案的 `decisions/使用者在線指揮與 gx10-mcp 派工協定`（2026-12-17，取代同日稍早的 `decisions/無人值守指揮鏈與派工協定`）；本檔與該決策不一致時，回報使用者，不自行解讀。
 
 ## Dev notes（開發注意事項）
 
@@ -19,22 +19,23 @@ Single-context：根目錄 `GLOSSARY.md` 加 `docs/adr/`。見 `docs/agents/doma
 
 ### Commander workflow
 
-工單狀態機、戰報格式、分支與合併的細節見 `docs/agents/commander-workflow.md`。下面「指揮鏈鐵律」是必須嚴格遵守的條文。
+指揮鏈、工單狀態、戰報格式、分支與合併的細節見 `docs/agents/commander-workflow.md`。下面「指揮鏈鐵律」是必須嚴格遵守的條文。
 
 ## 指揮鏈鐵律
 
-### 1. 三層指揮鏈與模型派工
+### 1. 指揮鏈與模型派工
 
-- **總指揮是 Gemini**：每 30 分鐘輪詢一次，假設使用者不在。方向、工單、停損條件、合併與否都由總指揮決定。
-- **主 Agent 是 Claude Fable 5.2 medium**，禁止開 ultra 或過度思考模式。主 Agent 只做三件事：
+- **指揮是使用者**，在線指揮，不假設使用者不在。方向、停損條件、合併與否都由使用者決定。
+- **主 Agent 是首腦 AI**（Gemini、雲端 Claude 或其他支援 MCP 的 AI），透過 gx10-mcp 操作：讀寫 Basic Memory、開工單、用 `runner_dispatch` 派工、看 job 狀態與分支 diff、審戰報。首腦 AI 轉達使用者的決定，不替使用者核准合併。
+- **執行 Agent 是被派工的 CLI**（claude、codex、agy 等，由 gx10-mcp 的 ai-runner 在本 repo 目錄啟動），或使用者直接開的互動 session。用 Claude 時是 Fable 5.2 medium，禁止開 ultra 或過度思考模式。執行 Agent 只做三件事：
   1. 讀工單，把它拆成原子任務派給 subagent。
   2. 親自跑 `scripts/verify.sh` 獨立複驗，不沿用 subagent 回報的數字。
   3. 寫戰報。
-- 主 Agent 不改方向、不開工單沒寫的新線、不重啟已結案路線（`docs/progress.md` 的「負面紀錄」與 `vqcc` 的 `decisions/已結案與證偽路線基準`）。
+- 執行 Agent 不改方向、不開工單沒寫的新線、不重啟已結案路線（`docs/progress.md` 的「負面紀錄」與 `vqcc` 的 `decisions/已結案與證偽路線基準`）。
 - **subagent 模型依任務複雜度選**：
   - 機械與查詢類（跑指令、整理輸出、搜尋檔案）：Haiku 或純 bash。
   - 標準實作與腳本修改：Sonnet。
-  - Opus／Fable 等級：只有工單明確授權，或卡在單點難題需要除錯時才用。
+  - Opus／Fable 等級：只有工單或使用者明確授權，或卡在單點難題需要除錯時才用。
 - **subagent 沒有決策權**。遇到下列任一情況，立刻停手回報 `BLOCKED`，附原始錯誤訊息與已量到的數字：
   - 工單的假設不成立。
   - 規格沒涵蓋的問題。
@@ -43,8 +44,8 @@ Single-context：根目錄 `GLOSSARY.md` 加 `docs/adr/`。見 `docs/agents/doma
 
 ### 2. Council 與 deep research 禁令
 
-- 主 Agent 與 subagent 預設不得自行發起 council 或 deep research。
-- 兩者都要總指揮開工單授權，或由總指揮自己做。
+- 執行 Agent 與 subagent 預設不得自行發起 council 或 deep research。
+- 兩者都要使用者同意（直接說，或由首腦 AI 寫進工單）。
 - 獲授權的 council 每次只審一個核心問題，結論必須附可以實算驗證的數字。
 
 ### 3. 分支與合併
@@ -53,16 +54,16 @@ Single-context：根目錄 `GLOSSARY.md` 加 `docs/adr/`。見 `docs/agents/doma
 - 併回 `main-ai` 要同時滿足：
   1. 通過官方 `scripts/verify.sh`。
   2. 實測成本比目前使用的電路低，或產出之後會用到的可複用工具。
-  3. 總指揮審過戰報與程式碼並下令合併。
-- 條件都滿足後，主 Agent 直接併回 `main-ai`，不等使用者。
+  3. 使用者同意合併：直接指示，或首腦 AI 審過戰報與程式碼後，經使用者同意把工單改成 `approved`。
+- 條件都滿足後，執行 Agent 直接併回 `main-ai`。
 - 沒有使用者明確指示不 `git push`。
 
 ### 4. 可審計鐵律
 
-總指揮讀不到本機檔案。下列兩種情況，主 Agent 必須把內容直接寫進 `vqcc` 專案的戰報筆記（`reports/`）：
+首腦 AI 讀不到本機檔案，只能透過 gx10-mcp 讀 Basic Memory 與分支 diff。下列兩種情況，執行 Agent 必須把內容直接寫進 `vqcc` 專案的戰報筆記（`reports/`）：
 
 - 申請併回 `main-ai` 的改動。
-- 總指揮對實驗數字或邏輯提出質疑時。
+- 使用者或首腦 AI 對實驗數字或邏輯提出質疑時。
 
 要寫進去的內容：
 
@@ -75,6 +76,12 @@ Single-context：根目錄 `GLOSSARY.md` 加 `docs/adr/`。見 `docs/agents/doma
 ### 5. Kaggle
 
 - 禁止自動提交 Kaggle。上傳只在使用者明確指示時做。
+
+### 6. 本 repo 不放派工相關的東西
+
+- 派工、佇列、執行引擎、啟動前後的檢查（hook）都屬於 gx10-mcp 的 ai-runner（獨立 repo `gx10-ai-runner`），設定在 `~/services/gx10-ai-runner/`。
+- 本 repo 不放 worker、輪詢或派工腳本、hook，也不在 repo 目錄寫入 runner 的 log 或狀態。
+- 本 repo 只保留規則文件（本檔與 `docs/agents/`）與競賽本身的程式。
 
 ## 本機記憶體與 GPU 規則
 

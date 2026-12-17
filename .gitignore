@@ -43,5 +43,5 @@ results/*
 # Node (tools/*)
 node_modules/
 
-# vqcc-loop 輪詢 log（本機產物）
+# 本機 log（本機產物）
 logs/
