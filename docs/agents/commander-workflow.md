@@ -9,10 +9,17 @@
 
 | 層級 | 誰 | 負責 | 不做 |
 |---|---|---|---|
-| 指揮 | 使用者（在線） | 定方向、定停損條件、決定合併與否、授權 council／deep research | — |
+| 指揮 | 使用者（預設在線；`/loop` 時不在） | 定方向、定停損條件、決定合併與否、授權 council／deep research | — |
 | 主 Agent | 首腦 AI：Gemini、雲端 Claude 或其他支援 MCP 的 AI，透過 gx10-mcp 操作 | 開工單、用 `runner_dispatch` 派工、看 job 狀態、審戰報與分支 diff、轉達使用者的決定 | 不替使用者核准合併；不推翻已結案路線 |
 | 執行 Agent | 被 gx10-mcp 派工的 CLI（claude、codex、agy 等），或使用者直接開的互動 session；用 Claude 時是 Fable 5.2 medium（禁 ultra） | 讀工單、派 subagent、親自跑 `scripts/verify.sh` 複驗、寫戰報、做所有 git 操作 | 不改方向；不開工單沒寫的線；不重啟已結案路線；不自行發起 council 或 deep research |
 | subagent | 執行 Agent 派出的 agent | 只在指定範圍內實作，回報實測數字 | 沒有決策權；不擴大範圍；不提替代方案 |
+
+### `/loop`：無人值守
+
+- 預設是使用者在線指揮。使用者對首腦 AI 輸入「/loop」（或「/loop <專案>」）才代表使用者不在螢幕前面（2026-12-18）。
+- 這段期間首腦 AI 自行派工、追蹤 job、審戰報與分支 diff、把結論寫回工單與戰報，不停下來等回覆。
+- 紅線不變：不改方向、不重啟已結案路線、不核准合併、不 push、不提交 Kaggle。審完的工單停在 `awaiting_review`，等使用者回來決定。
+- 同一張工單連續失敗兩次就停手並記錄原因。
 
 ### 派工方式
 

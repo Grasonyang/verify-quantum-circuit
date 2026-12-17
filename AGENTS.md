@@ -25,7 +25,8 @@ Single-context：根目錄 `GLOSSARY.md` 加 `docs/adr/`。見 `docs/agents/doma
 
 ### 1. 指揮鏈與模型派工
 
-- **指揮是使用者**，在線指揮，不假設使用者不在。方向、停損條件、合併與否都由使用者決定。
+- **指揮是使用者**，預設在線指揮，不假設使用者不在。方向、停損條件、合併與否都由使用者決定。
+- **`/loop` 時為無人值守**（2026-12-18）：使用者對首腦 AI 輸入「/loop」（或「/loop <專案>」）才代表使用者不在。這段期間首腦 AI 自行派工、追蹤、審戰報與 diff、把結論寫回工單，不停下來等回覆；但不改方向、不重啟已結案路線、不核准合併（審完停在 `awaiting_review` 等使用者回來）、不 push、不提交 Kaggle，同一張工單連續失敗兩次就停手並記錄原因。
 - **主 Agent 是首腦 AI**（Gemini、雲端 Claude 或其他支援 MCP 的 AI），透過 gx10-mcp 操作：讀寫 Basic Memory、開工單、用 `runner_dispatch` 派工、看 job 狀態與分支 diff、審戰報。首腦 AI 轉達使用者的決定，不替使用者核准合併。
 - **執行 Agent 是被派工的 CLI**（claude、codex、agy 等，由 gx10-mcp 的 ai-runner 在本 repo 目錄啟動），或使用者直接開的互動 session。用 Claude 時是 Fable 5.2 medium，禁止開 ultra 或過度思考模式。執行 Agent 只做三件事：
   1. 讀工單，把它拆成原子任務派給 subagent。
